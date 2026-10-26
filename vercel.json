@@ -27,10 +27,6 @@
       "schedule": "0 4 1,15 * *"
     },
     {
-      "path": "/api/cron/ingest",
-      "schedule": "15 6 * * 1"
-    },
-    {
       "path": "/api/cron/retry-failed",
       "schedule": "0 8 * * 1"
     },
@@ -193,10 +189,6 @@
     {
       "path": "/api/cron/commerce-classify-deals",
       "schedule": "50 12 1,15 * *"
-    },
-    {
-      "path": "/api/cron/affiliate-links",
-      "schedule": "20 13 1,15 * *"
     },
     {
       "path": "/api/cron/reclassify-content",
