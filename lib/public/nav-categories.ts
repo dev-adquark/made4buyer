@@ -13,7 +13,7 @@ import { categoryCounts } from "@/lib/public/queries";
 
 /** Cache tag for the non-empty category set; `revalidateTag(NAV_CATEGORIES_TAG)` refreshes it immediately. */
 export const NAV_CATEGORIES_TAG = "nav-categories";
-export const NAV_CATEGORIES_REVALIDATE_SECONDS = 300;
+export const NAV_CATEGORIES_REVALIDATE_SECONDS = 3600;
 
 /** Keeps only categories whose slug is in `nonEmpty`, preserving the input (taxonomy) order. */
 export function filterNavCategories<T extends { slug: string }>(categories: readonly T[], nonEmpty: Iterable<string>): T[] {

@@ -12,9 +12,9 @@ import { brandPageEligible, cardSelect, LATEST_FIRST } from "@/lib/public/querie
 
 /**
  * Cached on first request (nothing is prebuilt, so builds never need the database); regenerated
- * at most every 5 minutes and purged when one of the brand's reviews is published or changes.
+ * at most every hour and purged when one of the brand's reviews is published or changes.
  */
-export const revalidate = 300;
+export const revalidate = 3600;
 
 export function generateStaticParams(): Array<{ slug: string }> {
   return [];

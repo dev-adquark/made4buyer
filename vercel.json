@@ -4,6 +4,11 @@
   "regions": [
     "syd1"
   ],
+  "git": {
+    "deploymentEnabled": {
+      "feat/realtech-complete-cinematic-ui": false
+    }
+  },
   "crons": [
     {
       "path": "/api/cron/scrape-sources",

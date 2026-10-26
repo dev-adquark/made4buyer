@@ -3,11 +3,11 @@ import { DEFAULT_CATEGORY_STATE } from "@/lib/public/listing-routes";
 import { CategoryView, categoryMetadata } from "./category-view";
 
 /**
- * Category landing page, unfiltered: static and cached (ISR, 5 minutes, purged on publish and on
+ * Category landing page, unfiltered: static and cached (ISR, 1 hour, purged on publish and on
  * price changes). It never reads the query string; filtered URLs are rewritten by proxy.ts to
  * v/[state] (cached per filter state) or q (in-category search, per request).
  */
-export const revalidate = 300;
+export const revalidate = 3600;
 
 export function generateStaticParams(): Array<{ slug: string }> {
   // Rendered on first request, then cached (like review, brand and product pages).

@@ -21,7 +21,7 @@ import { brandPageEligible, latestByKind, relatedReviews } from "@/lib/public/qu
 import { availabilityLabel, dateline, money, shortDate } from "@/lib/util/format";
 import { made4buyersCanonicalUrl, MADE4BUYERS_SITE_URL, MADE4BUYERS_SOURCE_NAME } from "@/lib/public/source-attribution";
 
-export const revalidate = 300;
+export const revalidate = 3600;
 
 export async function generateStaticParams() {
   return [];

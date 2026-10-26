@@ -25,8 +25,8 @@ import { themeStyle } from "@/lib/taxonomy/themes";
 import { dateline, money } from "@/lib/util/format";
 import "./home.css";
 
-/** Cached home page: regenerated at most every 5 minutes and purged whenever content is published or changes. */
-export const revalidate = 300;
+/** Cached home page: regenerated at most every 30 minutes and purged whenever content is published or changes. */
+export const revalidate = 1800;
 export const metadata: Metadata = { alternates: { canonical: "/" } };
 
 const style = (slug: string | null | undefined) => themeStyle(slug) as React.CSSProperties;

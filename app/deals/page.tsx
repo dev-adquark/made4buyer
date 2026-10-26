@@ -23,10 +23,10 @@ import "./deals.css";
  *     Feedico", US only), and codes on brands' own sites verified within the last 7 days.
  *   - Recently verified: current prices checked within 48 h whose page states no previous price
  *     (labelled as prices, never as deals).
- * Cached (ISR, 5 minutes; the data is tagged "deals" so the commerce engine refreshes it on demand).
+ * Cached (ISR, 30 minutes; the data is tagged "deals" so the commerce engine refreshes it on demand).
  * Filters and sorting run in the browser over the cached data so the page stays cacheable.
  */
-export const revalidate = 300;
+export const revalidate = 1800;
 
 export async function generateMetadata(): Promise<Metadata> {
   await prerenderNeedsDatabase();

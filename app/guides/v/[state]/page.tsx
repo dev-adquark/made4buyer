@@ -3,8 +3,8 @@ import { notFound } from "next/navigation";
 import { decodeGuidesState } from "@/lib/public/listing-routes";
 import { GuidesView, guidesMetadata } from "../../guides-view";
 
-/** /guides?page=… (rewritten here by proxy.ts), cached per page (ISR, 5 minutes, purged on publish). */
-export const revalidate = 300;
+/** /guides?page=… (rewritten here by proxy.ts), cached per page (ISR, 1 hour, purged on publish). */
+export const revalidate = 3600;
 
 export function generateStaticParams(): Array<{ state: string }> {
   return [];

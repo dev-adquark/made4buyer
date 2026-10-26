@@ -10,10 +10,12 @@ const { reviewRevalidationTargets, revalidateReviewPaths } = await import("@/lib
 const src = (file: string) => readFileSync(path.join(process.cwd(), file), "utf8");
 
 describe("public pages are cacheable (ISR)", () => {
-  const cached = ["app/page.tsx", "app/deals/page.tsx", "app/product/[slug]/page.tsx", "app/brand/[slug]/page.tsx", "app/review/[slug]/page.tsx"];
-  it.each(cached)("%s revalidates every 5 minutes and never opts into dynamic rendering", (file) => {
+  // Content and price changes purge these pages on demand (revalidateReviewPaths, revalidateCommerce);
+  // the ISR window only bounds an unchanged page: 30 min where prices show, 1 h elsewhere.
+  const cached: Array<[string, number]> = [["app/page.tsx", 1800], ["app/deals/page.tsx", 1800], ["app/product/[slug]/page.tsx", 3600], ["app/brand/[slug]/page.tsx", 3600], ["app/review/[slug]/page.tsx", 3600]];
+  it.each(cached)("%s revalidates on its window (%i s) and never opts into dynamic rendering", (file, seconds) => {
     const s = src(file);
-    expect(s).toMatch(/^export const revalidate = 300;$/m);
+    expect(s).toMatch(new RegExp(`^export const revalidate = ${seconds};$`, "m"));
     // Any of these makes a page dynamic (Cache-Control: private, no-store).
     expect(s).not.toMatch(/force-dynamic|searchParams|cookies\(|headers\(\)|noStore|draftMode/);
   });

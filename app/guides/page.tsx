@@ -3,8 +3,8 @@ import { DEFAULT_GUIDES_STATE } from "@/lib/public/listing-routes";
 import { prerenderNeedsDatabase } from "@/lib/public/isr";
 import { GuidesView, guidesMetadata } from "./guides-view";
 
-/** Buying guides, page 1: static and cached (ISR, 5 minutes, purged on publish). `?page=` is rewritten by proxy.ts to v/[state]. */
-export const revalidate = 300;
+/** Buying guides, page 1: static and cached (ISR, 1 hour, purged on publish). `?page=` is rewritten by proxy.ts to v/[state]. */
+export const revalidate = 3600;
 
 export async function generateMetadata(): Promise<Metadata> {
   await prerenderNeedsDatabase();

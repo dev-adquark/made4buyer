@@ -4,8 +4,8 @@ import { decodeMatchState } from "@/lib/public/listing-routes";
 import { CATEGORY_BY_SLUG } from "@/lib/taxonomy/definitions";
 import { MatchView, matchMetadataFor } from "../../match-view";
 
-/** /match?category=…&intent=…&platform=…&tier=… (rewritten here by proxy.ts), cached per set of answers (ISR, 5 minutes, purged on publish). */
-export const revalidate = 300;
+/** /match?category=…&intent=…&platform=…&tier=… (rewritten here by proxy.ts), cached per set of answers (ISR, 1 hours, purged on publish). */
+export const revalidate = 3600;
 
 type Props = { params: Promise<{ state: string }> };
 const picksOf = async ({ params }: Props) => decodeMatchState((await params).state, (slug) => CATEGORY_BY_SLUG.has(slug));

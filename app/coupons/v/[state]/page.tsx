@@ -3,8 +3,8 @@ import { notFound } from "next/navigation";
 import { decodeCouponsState } from "@/lib/public/listing-routes";
 import { CouponsView, couponsMetadata } from "../../coupons-view";
 
-/** /coupons?page=… (rewritten here by proxy.ts), cached per page (ISR, 5 minutes). */
-export const revalidate = 300;
+/** /coupons?page=… (rewritten here by proxy.ts), cached per page (ISR, 30 minutes). */
+export const revalidate = 1800;
 
 export function generateStaticParams(): Array<{ state: string }> {
   return [];

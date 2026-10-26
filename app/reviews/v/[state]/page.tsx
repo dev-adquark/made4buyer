@@ -3,8 +3,8 @@ import { notFound } from "next/navigation";
 import { decodeReviewsState } from "@/lib/public/listing-routes";
 import { ReviewsView, reviewsMetadata } from "../../reviews-view";
 
-/** /reviews?type=…&page=… (rewritten here by proxy.ts), cached per normalized state (ISR, 5 minutes, purged on publish). */
-export const revalidate = 300;
+/** /reviews?type=…&page=… (rewritten here by proxy.ts), cached per normalized state (ISR, 1 hour, purged on publish). */
+export const revalidate = 3600;
 
 export function generateStaticParams(): Array<{ state: string }> {
   return [];

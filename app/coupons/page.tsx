@@ -4,10 +4,10 @@ import { DEFAULT_COUPONS_STATE } from "@/lib/public/listing-routes";
 import { CouponsView, couponsMetadata } from "./coupons-view";
 
 /**
- * All current coupons, page 1: static and cached (ISR, 5 minutes; the data is tagged "deals"). It never
+ * All current coupons, page 1: static and cached (ISR, 30 minutes; the data is tagged "deals"). It never
  * reads the query string; `?page=` is rewritten by proxy.ts to v/[state] (cached per page).
  */
-export const revalidate = 300;
+export const revalidate = 1800;
 
 export async function generateMetadata(): Promise<Metadata> {
   await prerenderNeedsDatabase();

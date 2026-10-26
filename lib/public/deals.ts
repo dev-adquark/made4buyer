@@ -43,7 +43,7 @@ import { freshOfferWhere, offerDomain, offerLinkKey, offerUrl, priceMaxAgeMs } f
 export { computeSaving };
 
 export const DEALS_TAG = "deals";
-export const DEALS_REVALIDATE_SECONDS = 300;
+export const DEALS_REVALIDATE_SECONDS = 1800;
 export const DEAL_CURRENCY = "USD";
 export const MAX_PRICE_DROPS = 120;
 export const MAX_PROMO_CODES = 1000;

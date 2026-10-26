@@ -3,8 +3,8 @@ import { log } from "@/lib/log";
 import { DEALS_TAG } from "@/lib/public/deals";
 import { NAV_CATEGORIES_TAG } from "@/lib/public/nav-categories";
 
-/** ISR window of the listing pages (seconds); same as the home page, reviews and /deals. */
-export const LISTING_REVALIDATE_SECONDS = 300;
+/** ISR window of the listing pages (seconds). Content and price changes purge them on demand (revalidateReviewPaths, revalidateCommerce), so the window only bounds how long a page with no change stays cached. */
+export const LISTING_REVALIDATE_SECONDS = 3600;
 
 /** Content listings: purged on every publish-state change (revalidateReviewPaths revalidates this tag). */
 export const LISTING_CONTENT_TAGS = [NAV_CATEGORIES_TAG];

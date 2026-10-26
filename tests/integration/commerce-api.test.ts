@@ -93,7 +93,7 @@ describe("GET /api/commerce/deals (public)", () => {
     const s = await seedDeals();
     const res = await get(getDeals, "/api/commerce/deals", { "x-forwarded-for": "198.51.100.1" });
     expect(res.status).toBe(200);
-    expect(res.headers.get("cache-control")).toContain("s-maxage=300");
+    expect(res.headers.get("cache-control")).toContain("s-maxage=1800");
     const body = await res.json();
     expect(body.priceDrops).toHaveLength(1);
     expect(body.priceDrops[0]).toMatchObject({ productName: "Framework Laptop 12", price: 799, listPrice: 999, listPriceLabel: "Regular price", saving: 200, savingPercent: 20, currency: "USD", official: true });
