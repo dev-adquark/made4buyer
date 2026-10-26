@@ -24,7 +24,7 @@ export function reviewRevalidationTargets(review: ReviewRef): RevalidationTarget
  * Invalidates cached public pages after a publish-state or deal change. Runs synchronously
  * inside the request (admin actions, cron routes) so the purge is registered before the
  * response completes. Outside a Next.js request context (CLI scripts, tests) revalidation is
- * unavailable; cached pages then refresh within their ISR window (5 minutes).
+ * unavailable; cached pages then refresh within their ISR window (1 hour; home, deals and coupons 30 minutes).
  */
 export function revalidateReviewPaths(review: ReviewRef) {
   try {

@@ -457,7 +457,7 @@ export async function loadOfficialDeals(now = Date.now()): Promise<OfficialDeals
 const cachedDeals = unstable_cache(() => loadOfficialDeals(), ["official-deals-v4"], { revalidate: DEALS_REVALIDATE_SECONDS, tags: [DEALS_TAG] });
 
 /**
- * Cached for pages (data cache, tag "deals", 5 minutes). The cache stores JSON, so time-based rules
+ * Cached for pages (data cache, tag "deals", 30 minutes). The cache stores JSON, so time-based rules
  * are re-applied on read: a drop that aged past the price window or whose stated end passed, and a
  * code whose stated expiry passed or whose last verification left the coupon window, since it was
  * cached are dropped.

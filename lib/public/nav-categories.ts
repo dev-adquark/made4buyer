@@ -26,7 +26,7 @@ export async function nonEmptyCategorySlugs(): Promise<string[]> {
   return (await categoryCounts()).filter((c) => c.count > 0).map((c) => c.slug);
 }
 
-// Shared across requests (data cache), refreshed every 5 minutes or on the tag. The revalidate
+// Shared across requests (data cache), refreshed every hour or on the tag. The revalidate
 // window also propagates to statically rendered pages, so their shell refreshes on the same cadence.
 const cachedNonEmptySlugs = unstable_cache(nonEmptyCategorySlugs, ["nav-categories-v1"], { revalidate: NAV_CATEGORIES_REVALIDATE_SECONDS, tags: [NAV_CATEGORIES_TAG] });
 
