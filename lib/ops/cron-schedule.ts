@@ -1,4 +1,5 @@
 import vercelConfig from "@/vercel.json";
+import { cronJobsFor } from "@/lib/jobs/cron-groups";
 
 /**
  * Cron schedules of the scheduled jobs, evaluated in UTC (Vercel Cron and GitHub Actions both
@@ -146,12 +147,13 @@ export function jobFromCronPath(path: string): { job: string; query?: string } |
  */
 export const GITHUB_SCHEDULES: Array<{ cron: string; jobs: string[] }> = [];
 
-/** Every schedule from vercel.json, then the GitHub Actions workflow schedules. */
+/** Every schedule from vercel.json (one entry per job of a cron group), then the GitHub Actions workflow schedules. */
 export function scheduledEntries(): ScheduledEntry[] {
   const out: ScheduledEntry[] = [];
   for (const c of (vercelConfig as { crons?: Array<{ path: string; schedule: string }> }).crons ?? []) {
     const parsed = jobFromCronPath(c.path);
-    if (parsed) out.push({ job: parsed.job, query: parsed.query, cron: c.schedule, origin: "vercel", path: c.path });
+    // A cron group (lib/jobs/cron-groups.ts) lists each of its jobs at the group's schedule.
+    if (parsed) for (const job of cronJobsFor(parsed.job)) out.push({ job, query: parsed.query, cron: c.schedule, origin: "vercel", path: c.path });
   }
   for (const s of GITHUB_SCHEDULES) for (const job of s.jobs) out.push({ job, cron: s.cron, origin: "github-actions", path: `/api/cron/${job}` });
   return out;

@@ -19,31 +19,19 @@
       "schedule": "45 5 1,15 * *"
     },
     {
-      "path": "/api/cron/cleanup-cache",
+      "path": "/api/cron/maintenance",
       "schedule": "0 3 1,15 * *"
     },
     {
-      "path": "/api/cron/retry-failed",
-      "schedule": "0 8 * * 1"
-    },
-    {
-      "path": "/api/cron/publish-cycle",
-      "schedule": "30 8 * * 1"
-    },
-    {
-      "path": "/api/cron/detect-stale",
-      "schedule": "30 3 1,15 * *"
+      "path": "/api/cron/weekly-publish",
+      "schedule": "50 7 * * 1"
     },
     {
       "path": "/api/cron/enrich-images",
       "schedule": "55 9 1,15 * *"
     },
     {
-      "path": "/api/cron/enrich-products",
-      "schedule": "50 7 * * 1"
-    },
-    {
-      "path": "/api/cron/fix-title-years",
+      "path": "/api/cron/weekly-content",
       "schedule": "15 7 * * 1"
     },
     {
@@ -67,7 +55,7 @@
       "schedule": "10 12 1,15 * *"
     },
     {
-      "path": "/api/cron/commerce-official-verify",
+      "path": "/api/cron/commerce-verify",
       "schedule": "40 12 1,15 * *"
     },
     {
@@ -175,20 +163,8 @@
       "schedule": "25 4 1,15 * *"
     },
     {
-      "path": "/api/cron/brand-logos",
-      "schedule": "40 3 1,15 * *"
-    },
-    {
       "path": "/api/cron/image-integrity?pass=night",
       "schedule": "30 0 1,15 * *"
-    },
-    {
-      "path": "/api/cron/commerce-classify-deals",
-      "schedule": "50 12 1,15 * *"
-    },
-    {
-      "path": "/api/cron/reclassify-content",
-      "schedule": "40 7 * * 1"
     },
     {
       "path": "/api/cron/commerce-direct-crawl",

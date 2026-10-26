@@ -40,24 +40,15 @@ For every later schema change, run `npm run db:migrate` before (or as part of) t
 
 ## 3. Cron
 
-`vercel.json` schedules every job once a day (UTC), which is what the Vercel **Hobby** plan
-allows: more frequent expressions fail the deploy there.
+`vercel.json` holds every schedule (UTC): free jobs daily, Apify-calling and other paid jobs on
+the 1st and 15th, content upkeep on Mondays (`tests/unit/cron-schedule.test.ts` enforces this).
+Short jobs that share a cadence run together as one cron group (`/api/cron/<group>`, defined in
+`lib/jobs/cron-groups.ts`): `weekly-content`, `weekly-publish`, `maintenance` and
+`commerce-verify`. Each job in a group keeps its own lock and JobRun record, and a failing job
+does not stop the next. Admin → Schedules lists every job with its next run.
 
-| Path | Schedule |
-|---|---|
-| `/api/cron/cleanup-cache` | 03:00 |
-| `/api/cron/inspect-index` | 04:00 (no-op unless GSC is configured) |
-| `/api/cron/ingest` | 06:15 |
-| `/api/cron/verify-links` | 07:00 |
-| `/api/cron/revalidate-offers` | 07:30 |
-| `/api/cron/retry-failed` | 08:00 |
-| `/api/cron/publish-cycle` | 08:30 (no-op unless `AUTO_PUBLISH_ENABLED=true`) |
-
-For the intended cadence (links and offers every 6 hours; ingestion, retries and publishing
-hourly), either upgrade to Vercel Pro and tighten the schedules, or set the GitHub repository
-secrets `SITE_URL` and `CRON_SECRET`. That activates `.github/workflows/scheduled-jobs.yml`,
-which calls the same authenticated endpoints; an HTTP 409 means the job's lock was already
-held.
+`.github/workflows/scheduled-jobs.yml` can call any job by hand (workflow_dispatch) with the
+repository secrets `SITE_URL` and `CRON_SECRET`; an HTTP 409 means the job's lock was already held.
 
 Vercel sends `Authorization: Bearer $CRON_SECRET` automatically once `CRON_SECRET` is set.
 Every job is also available as **Admin → Jobs & runs → Run now** and as

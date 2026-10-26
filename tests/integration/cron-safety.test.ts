@@ -175,3 +175,40 @@ describe("schedules read model", () => {
     expect(rows.find((r) => r.origin === "Apify run")).toMatchObject({ subject: "source Example Reviews", status: "ABORTED", error: "aborted" });
   });
 });
+
+describe("cron groups", () => {
+  it("runs a group's jobs in order, each with its own JobRun, and a failing job does not stop the next", async () => {
+    const order: string[] = [];
+    vi.spyOn(JOBS["cleanup-cache"], "run").mockImplementation(async () => {
+      order.push("cleanup-cache");
+      throw new Error("disk full");
+    });
+    vi.spyOn(JOBS["detect-stale"], "run").mockImplementation(async () => (order.push("detect-stale"), { status: "OK" }) as never);
+    vi.spyOn(JOBS["brand-logos"], "run").mockImplementation(async () => (order.push("brand-logos"), { status: "OK" }) as never);
+    const res = await call("maintenance", `Bearer ${SECRET}`);
+    expect(res.status).toBe(500);
+    const body = await res.json();
+    expect(order).toEqual(["cleanup-cache", "detect-stale", "brand-logos"]);
+    expect(body.results["cleanup-cache"]).toMatchObject({ status: "FAILED", error: "disk full" });
+    expect(body.results["brand-logos"]).toEqual({ status: "OK" });
+    const runs = await db.jobRun.findMany({ orderBy: { startedAt: "asc" }, select: { job: true, status: true } });
+    expect(runs.map((r) => [r.job, r.status])).toEqual([["cleanup-cache", "FAILED"], ["detect-stale", "SUCCEEDED"], ["brand-logos", "SUCCEEDED"]]);
+  });
+
+  it("a locked job in a group is reported and the rest still run", async () => {
+    vi.spyOn(JOBS["detect-stale"], "run").mockResolvedValue({ status: "OK" } as never);
+    vi.spyOn(JOBS["brand-logos"], "run").mockResolvedValue({ status: "OK" } as never);
+    const spy = vi.spyOn(JOBS["cleanup-cache"], "run");
+    const owner = await acquireLock("job:cleanup-cache", 60_000);
+    try {
+      const res = await call("maintenance", `Bearer ${SECRET}`);
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.results["cleanup-cache"].status).toBe("LOCK_HELD");
+      expect(body.results["brand-logos"]).toEqual({ status: "OK" });
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      await releaseLock("job:cleanup-cache", owner!);
+    }
+  });
+});

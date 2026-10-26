@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import vercelConfig from "@/vercel.json";
+import { CRON_GROUPS, cronJobsFor } from "@/lib/jobs/cron-groups";
+import { isJobName } from "@/lib/jobs/registry";
 import { describeCron, formatInZone, GITHUB_SCHEDULES, jobFromCronPath, nextRun, parseCron, previousRun, scheduledEntries } from "@/lib/ops/cron-schedule";
 
 const NOW = new Date("2026-10-07T12:00:00Z");
@@ -128,7 +130,8 @@ describe("scheduled jobs", () => {
   it("lists every vercel.json cron with its job name, then the GitHub schedules", () => {
     const entries = scheduledEntries();
     const vercel = entries.filter((e) => e.origin === "vercel");
-    expect(vercel).toHaveLength((vercelConfig as { crons: unknown[] }).crons.length);
+    const crons = (vercelConfig as { crons: Array<{ path: string; schedule: string }> }).crons;
+    expect(vercel).toHaveLength(crons.reduce((n, c) => n + cronJobsFor(jobFromCronPath(c.path)!.job).length, 0));
     expect(vercel.filter((e) => e.job === "daily-article").map((e) => e.query)).toEqual([undefined, "slot=evening"]);
     expect(entries.filter((e) => e.origin === "github-actions")).toEqual([]);
     expect(jobFromCronPath("/api/cron/commerce-collect")).toEqual({ job: "commerce-collect", query: undefined });
@@ -140,5 +143,30 @@ describe("scheduled jobs", () => {
     const yml = fs.readFileSync(path.join(process.cwd(), ".github/workflows/scheduled-jobs.yml"), "utf8");
     expect(yml).not.toMatch(/^\s*schedule:/m);
     expect(yml).toMatch(/workflow_dispatch:/);
+  });
+});
+
+describe("cron groups", () => {
+  const crons = (vercelConfig as { crons: Array<{ path: string; schedule: string }> }).crons;
+  const names = crons.map((c) => jobFromCronPath(c.path)!.job);
+
+  it("every vercel.json entry is a registered job or a group of registered jobs, and no group shadows a job", () => {
+    for (const name of names) expect(isJobName(name) || name in CRON_GROUPS, name).toBe(true);
+    for (const [group, jobs] of Object.entries(CRON_GROUPS)) {
+      expect(isJobName(group), group).toBe(false);
+      expect(jobs.length, group).toBeGreaterThan(1);
+      for (const j of jobs) expect(isJobName(j), `${group}: ${j}`).toBe(true);
+    }
+  });
+
+  it("schedules each group once and no grouped job also on its own", () => {
+    for (const group of Object.keys(CRON_GROUPS)) expect(names.filter((n) => n === group), group).toHaveLength(1);
+    for (const j of Object.values(CRON_GROUPS).flat()) expect(names, j).not.toContain(j);
+  });
+
+  it("lists each grouped job at its group's schedule", () => {
+    const entries = scheduledEntries();
+    expect(entries.find((e) => e.job === "publish-cycle")).toMatchObject({ cron: "50 7 * * 1", path: "/api/cron/weekly-publish" });
+    expect(entries.find((e) => e.job === "brand-logos")).toMatchObject({ cron: "0 3 1,15 * *", path: "/api/cron/maintenance" });
   });
 });
