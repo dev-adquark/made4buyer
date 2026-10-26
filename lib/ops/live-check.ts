@@ -12,12 +12,11 @@ import { db } from "@/lib/db";
 import { checkGscAccess } from "@/lib/gsc";
 import { actorInputFields, apifyAccount, buildActorInput } from "@/lib/pipeline/apify";
 import { safeFetch } from "@/lib/net/safe-fetch";
-import { checkPageSchema, contentApiHeaders, contentSourceName, expectedSchemaVersion, extractContentItems, nextContentPage } from "@/lib/pipeline/content-source";
+import { contentSourceName } from "@/lib/pipeline/content-source";
 import { findPexelsImage, pexelsSearch } from "@/lib/pipeline/pexels";
 import { runIntegrityChecks } from "./integrity";
 import { automationHealth } from "@/lib/automation/daily-article";
-import { validateContentItem } from "@/lib/pipeline/validate";
-import { affiliateConfigIssues, getAffiliateProvider, selectedProviderNames } from "@/lib/affiliate/provider";
+import { affiliateConfigIssues, selectedProviderNames } from "@/lib/affiliate/provider";
 
 export type LiveCheckStatus = "OK" | "BLOCKED_BY_ENVIRONMENT" | "AUTH_FAILED" | "RATE_LIMITED" | "PROVIDER_ERROR" | "INVALID_RESPONSE" | "EMPTY" | "FAIL";
 export type LiveCheckResult = { integration: string; status: LiveCheckStatus; detail: Record<string, unknown> };
@@ -27,7 +26,6 @@ let opts: LiveCheckOptions = {};
 const arg = (name: "product" | "brand") => opts[name];
 let results: LiveCheckResult[] = [];
 const add = (integration: string, status: LiveCheckStatus, detail: Record<string, unknown> = {}) => results.push({ integration, status, detail });
-const httpStatus = (s: number): LiveCheckStatus => (s === 401 || s === 403 ? "AUTH_FAILED" : s === 429 ? "RATE_LIMITED" : "PROVIDER_ERROR");
 
 function environment() {
   const names = ["DATABASE_URL", "DIRECT_URL", "NEXT_PUBLIC_SITE_URL", "CRON_SECRET", "ADMIN_SESSION_SECRET", "CONTENT_API_URL", "CONTENT_API_KEY", "PEXELS_API_KEY", "GSC_SITE_URL", "GSC_SERVICE_ACCOUNT_JSON", "APIFY_API_TOKEN", "KEYWORD_TO_BLOG_API_URL", "KEYWORD_TO_BLOG_API_KEY", "KEYWORD_TO_BLOG_API_KEY_SECONDARY", "AFFILIATE_PROVIDER"];
@@ -53,59 +51,7 @@ async function database() {
 }
 
 /** First Content API page only: shape, schema validation, dates, pagination. */
-async function contentApi(): Promise<{ productName?: string; brand?: string } | undefined> {
-  const url = config.contentApi.url();
-  if (!url) return void add("contentApi", "BLOCKED_BY_ENVIRONMENT", { missing: "CONTENT_API_URL" });
-  const res = await safeFetch(url, { headers: contentApiHeaders(), timeoutMs: config.contentApi.timeoutMs(), maxRedirects: 3, readBody: true, maxBytes: 20_000_000 });
-  if (!res.ok) return void add("contentApi", res.error ? "PROVIDER_ERROR" : httpStatus(res.status), { httpStatus: res.status, error: res.error?.kind, message: res.error?.message });
-  let payload: unknown;
-  try {
-    payload = JSON.parse(res.body ?? "");
-  } catch {
-    return void add("contentApi", "INVALID_RESPONSE", { reason: "response is not JSON", contentType: res.headers?.["content-type"] });
-  }
-  const items = extractContentItems(payload);
-  if (!items) return void add("contentApi", "INVALID_RESPONSE", { reason: "no items/results/data/reviews/articles array", topLevelKeys: payload && typeof payload === "object" ? Object.keys(payload).slice(0, 20) : typeof payload });
-  const schema = checkPageSchema(payload, items, res.headers ?? {});
-  if (!schema.ok) return void add("contentApi", "INVALID_RESPONSE", { reason: `CONTENT_API_SCHEMA_MISMATCH: ${schema.reason}`, declaredSchemaVersion: schema.declaredVersion ?? null, expectedSchemaVersion: expectedSchemaVersion(), fieldsSeen: schema.fieldsSeen });
-  const issues: Record<string, number> = {};
-  const fields: Record<string, number> = {};
-  const dates: number[] = [];
-  const ids = new Set<string>();
-  let valid = 0;
-  let duplicateIds = 0;
-  let first: { productName?: string; brand?: string } | undefined;
-  for (const item of items) {
-    if (item && typeof item === "object") for (const k of Object.keys(item)) fields[k] = (fields[k] ?? 0) + 1;
-    const v = validateContentItem(item);
-    if (v.ok) {
-      valid++;
-      if (ids.has(v.value.sourceId)) duplicateIds++;
-      ids.add(v.value.sourceId);
-      if (v.value.publishedAt) dates.push(v.value.publishedAt.getTime());
-      first ??= { productName: v.value.productName, brand: v.value.brand };
-    } else for (const i of v.issues) issues[i.split(":")[0]] = (issues[i.split(":")[0]] ?? 0) + 1;
-  }
-  const next = nextContentPage(payload, new URL(url));
-  add("contentApi", items.length ? "OK" : "EMPTY", {
-    itemsOnFirstPage: items.length,
-    valid,
-    invalid: items.length - valid,
-    invalidByField: issues,
-    duplicateSourceIds: duplicateIds,
-    fieldsSeen: fields,
-    newestPublishedAt: dates.length ? new Date(Math.max(...dates)).toISOString() : null,
-    oldestPublishedAt: dates.length ? new Date(Math.min(...dates)).toISOString() : null,
-    withoutPublicationDate: valid - dates.length,
-    pagination: next ? "next link found (same origin)" : "no next link on first page",
-    apiVersion: res.headers?.["api-version"] ?? res.headers?.["x-api-version"] ?? null,
-    declaredSchemaVersion: schema.declaredVersion ?? null,
-    expectedSchemaVersion: expectedSchemaVersion(),
-  });
-  return first;
-}
-
-async function pexels(product?: { productName?: string; brand?: string }) {
+async function pexels() {
   if (!config.images.pexelsKey()) return add("pexels", "BLOCKED_BY_ENVIRONMENT", { missing: "PEXELS_API_KEY" });
   // 1. Raw authenticated search: status, rate-limit headers, record fields.
   const raw = await pexelsSearch("data center servers", { perPage: 5 });
@@ -120,8 +66,8 @@ async function pexels(product?: { productName?: string; brand?: string }) {
   };
   if (raw.status !== "OK") return add("pexels", raw.status === "AUTH_FAILED" ? "AUTH_FAILED" : raw.status === "INVALID_RESPONSE" ? "INVALID_RESPONSE" : raw.status === "EMPTY" ? "EMPTY" : "PROVIDER_ERROR", { api, reason: raw.reason });
   // 2. The pipeline's own choice for a product (photo of the product, else illustrative).
-  const productName = arg("product") ?? product?.productName ?? "MacBook Air";
-  const pick = await findPexelsImage({ productName, brand: arg("product") ? arg("brand") : product?.brand });
+  const productName = arg("product") ?? "MacBook Air";
+  const pick = await findPexelsImage({ productName, brand: arg("product") ? arg("brand") : undefined });
   add("pexels", "OK", { api, product: productName, choice: pick.image ? { subject: pick.image.subject, query: pick.image.searchQuery, attribution: pick.image.attribution, attributionUrl: pick.image.attributionUrl } : { none: pick.reason } });
 }
 
@@ -168,16 +114,6 @@ async function keywordToBlog() {
   add("keywordToBlog", "PROVIDER_ERROR", { httpStatus: res.status, code, error: res.error?.kind });
 }
 
-/** Affiliate provider: configuration only ("none" keeps every retailer link plain). No affiliate link is generated or followed. */
-function affiliate() {
-  const provider = getAffiliateProvider();
-  const selected = selectedProviderNames();
-  const issues = affiliateConfigIssues();
-  if (selected.every((n) => n === "none")) return add("affiliateProvider", "BLOCKED_BY_ENVIRONMENT", { provider: "none", missing: ["AFFILIATE_PROVIDER"], note: "no affiliate provider: retailer links stay plain" });
-  if (!provider.active || issues.unknown.length) return add("affiliateProvider", issues.unknown.length ? "FAIL" : "BLOCKED_BY_ENVIRONMENT", { provider: selected.join(","), active: provider.active, unknownProviders: issues.unknown, missing: issues.missingEnv, note: "links stay plain until every listed variable is set" });
-  add("affiliateProvider", issues.missingEnv.length ? "FAIL" : "OK", { provider: provider.name, active: true, missing: issues.missingEnv, note: "retailer links may carry provider-generated affiliate URLs (run the affiliate-links job to apply)" });
-}
-
 /** Runs every probe once. Read-only: no DB writes, no provider caching, no secret values. */
 /** Read-only database consistency audit (duplicates, invalid references, unbuilt pages). */
 async function integrity() {
@@ -206,12 +142,11 @@ export async function runLiveCheck(options: LiveCheckOptions = {}) {
   results = [];
   environment();
   await database();
-  const product = await contentApi();
-  await pexels(product);
+  // Not probed: the Content API and the affiliate provider (neither is used; Admin → Integrations still lists them).
+  await pexels();
   await gsc();
   await apify();
   await keywordToBlog();
-  affiliate();
   await integrity();
   await automation();
   const failed = results.filter((r) => !["OK", "BLOCKED_BY_ENVIRONMENT", "EMPTY"].includes(r.status));
