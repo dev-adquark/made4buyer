@@ -6,8 +6,7 @@ import { categoryCounts, didYouMean, searchGroups, searchReviews, type ReviewCar
  * Search content lookups, cached in the data cache per normalized query (the trimmed text the page
  * shows, plus the type filter) for an hour and purged on every publish-state change (the
  * same tag revalidateReviewPaths revalidates). Only published content lives here: verified deals
- * and coupons come from searchCommerce(), which reads the deals cache and re-applies the price and
- * coupon windows on every request.
+ * come from searchCommerce(), which reads the deals cache and re-applies the price window on every request.
  */
 export const SEARCH_REVALIDATE_SECONDS = 3600;
 const opts = { revalidate: SEARCH_REVALIDATE_SECONDS, tags: [NAV_CATEGORIES_TAG] };

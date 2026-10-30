@@ -66,7 +66,12 @@ const nextConfig: NextConfig = {
       destination: "https://made4buyers.com/:path",
       permanent: true,
     }));
-    return [...toApex, { source: "/reviews/:slug", destination: "/review/:slug", permanent: true }];
+    return [
+      ...toApex,
+      { source: "/reviews/:slug", destination: "/review/:slug", permanent: true },
+      // Coupons were removed from the site: old links and search results land on /deals.
+      { source: "/coupons/:path*", destination: "/deals", permanent: true },
+    ];
   },
   async rewrites() {
     // Common legal-page URLs serve the privacy policy and terms directly (200, canonical /privacy and

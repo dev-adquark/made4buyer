@@ -4,7 +4,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
-import { markExpiredCoupons, verifiedCouponsFor } from "@/lib/commerce/coupons";
 import { runLinkValidation } from "@/lib/commerce/link-check";
 import { runOfficialVerify } from "@/lib/commerce/official";
 import { collectCommerceRuns, startProductRun } from "@/lib/commerce/pipeline";
@@ -56,7 +55,7 @@ beforeAll(async () => {
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  restore = withEnv({ APIFY_API_TOKEN: "test-apify-token", APIFY_API_BASE_URL: `${base}/v2`, COMMERCE_APIFY_ACTOR_ID: undefined, COMMERCE_MONTHLY_BUDGET_USD: "100", PRODUCT_PRICE_MAX_AGE_HOURS: undefined, COMMERCE_LINK_CHECK_DELAY_MS: "0", COMMERCE_COUPON_MAX_AGE_DAYS: undefined });
+  restore = withEnv({ APIFY_API_TOKEN: "test-apify-token", APIFY_API_BASE_URL: `${base}/v2`, COMMERCE_APIFY_ACTOR_ID: undefined, COMMERCE_MONTHLY_BUDGET_USD: "100", PRODUCT_PRICE_MAX_AGE_HOURS: undefined, COMMERCE_LINK_CHECK_DELAY_MS: "0" });
 });
 afterAll(async () => {
   restore();
@@ -235,36 +234,6 @@ describe("audit events (one per real change)", () => {
   });
 });
 
-describe("coupons drop out when expired or not re-verified", () => {
-  const coupon = (over: Record<string, unknown>) =>
-    db.commerceCoupon.create({ data: { merchant: "Breville", code: "SAMPLE10", sourceUrl: "https://www.breville.com/us/en/offers", status: "VERIFIED", observedAt: new Date(), lastVerifiedAt: new Date(), ...over } });
-
-  it("a VERIFIED code not re-seen within COMMERCE_COUPON_MAX_AGE_DAYS is no longer public", async () => {
-    const brand = await addBrand();
-    const now = new Date();
-    await coupon({ brandId: brand.id, code: "RECENT10", lastVerifiedAt: new Date(now.getTime() - 2 * 86_400_000) });
-    await coupon({ brandId: brand.id, code: "OLDCODE10", lastVerifiedAt: new Date(now.getTime() - 10 * 86_400_000) });
-    expect((await verifiedCouponsFor({ brandId: brand.id }, now)).map((c) => c.code)).toEqual(["RECENT10"]);
-    const env = withEnv({ COMMERCE_COUPON_MAX_AGE_DAYS: "14" });
-    expect((await verifiedCouponsFor({ brandId: brand.id }, now)).map((c) => c.code).sort()).toEqual(["OLDCODE10", "RECENT10"]);
-    env();
-  });
-
-  it("expired codes become EXPIRED, once, with one COUPON_EXPIRED event", async () => {
-    const brand = await addBrand();
-    const past = new Date(Date.now() - 86_400_000);
-    const c = await coupon({ brandId: brand.id, code: "ENDED10", expiresAt: past });
-    expect(await verifiedCouponsFor({ brandId: brand.id })).toHaveLength(0); // never shown once past its stated end
-    expect(await markExpiredCoupons()).toBe(1);
-    expect(await db.commerceCoupon.findUniqueOrThrow({ where: { id: c.id } })).toMatchObject({ status: "EXPIRED" });
-    // A second pass finds it already EXPIRED: no second event.
-    expect(await markExpiredCoupons()).toBe(0);
-    const events = await audits("COUPON_EXPIRED");
-    expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ actor: "system", entityType: "commerce_coupon", entityId: c.id, before: { status: "VERIFIED" }, after: { status: "EXPIRED" } });
-  });
-});
-
 describe("duplicate protection", () => {
   it("tracking variants of one destination share one offer row", async () => {
     await addBrand();
@@ -277,16 +246,13 @@ describe("duplicate protection", () => {
     expect(offers[0].destinationUrl).toBe(EXPRESS_URL);
   });
 
-  it("the database rejects duplicate products, offers, coupons and raw records", async () => {
-    const brand = await addBrand();
+  it("the database rejects duplicate products, offers and raw records", async () => {
+    await addBrand();
     const p = await db.commerceProduct.create({ data: { canonicalUrl: EXPRESS_URL, name: "Sample", observedAt: new Date() } });
     await expect(db.commerceProduct.create({ data: { canonicalUrl: EXPRESS_URL, name: "Sample", observedAt: new Date() } })).rejects.toMatchObject({ code: "P2002" });
     const offer = { productId: p.id, seller: "Sample", sellerType: "MANUFACTURER", destinationUrl: EXPRESS_URL, observedAt: new Date() };
     await db.commerceOffer.create({ data: offer });
     await expect(db.commerceOffer.create({ data: offer })).rejects.toMatchObject({ code: "P2002" });
-    const c = { brandId: brand.id, merchant: "Breville", code: "SAMPLE10", sourceUrl: "https://www.breville.com/us/en/offers", observedAt: new Date() };
-    await db.commerceCoupon.create({ data: c });
-    await expect(db.commerceCoupon.create({ data: c })).rejects.toMatchObject({ code: "P2002" });
     const run = await db.commerceRun.create({ data: { purpose: "PRODUCT", actorId: "x", trigger: "test", status: "COLLECTED" } });
     const raw = { runId: run.id, url: EXPRESS_URL, purpose: "PRODUCT", payload: {}, contentHash: "0" };
     await db.commerceRawRecord.create({ data: raw });

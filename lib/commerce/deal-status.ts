@@ -5,7 +5,7 @@ import { canonicalDestination, displayAmount, displayText } from "@/lib/public/d
 import { HIDDEN_LINK_STATUSES } from "./link-check";
 
 /**
- * Deal status: the ONE decision of whether a stored offer or promo code may be shown as a deal.
+ * Deal status: the ONE decision of whether a stored offer may be shown as a deal.
  * /deals, the homepage "Verified deals" rail and Admin → Commerce all call these functions; nothing
  * else decides it. Pure (no database access): callers load the rows and pass them in.
  *
@@ -27,8 +27,6 @@ import { HIDDEN_LINK_STATUSES } from "./link-check";
  *                stock / sold out / discontinued, an availability we cannot read, or a duplicate of
  *                a deal already listed
  *   ACTIVE       everything above passed and the page states a list price above the price: shown.
- *
- * Coupon statuses: see couponDealStatus.
  */
 
 export const DEAL_STATUSES = ["ACTIVE", "VERIFIED", "EXPIRED", "INVALID", "BROKEN", "CONFLICTING", "UNVERIFIED"] as const;
@@ -60,16 +58,6 @@ export const DEAL_REASON_STATUS = {
   NOT_NEW_CONDITION: "VERIFIED",
   AVAILABILITY_UNCLEAR: "VERIFIED",
   DUPLICATE: "VERIFIED",
-  // coupons
-  NO_CODE: "INVALID",
-  COUPON_INVALID: "INVALID",
-  COUPON_EXPIRED: "EXPIRED",
-  COUPON_NOT_RESEEN: "EXPIRED",
-  COUPON_CONFLICTING: "CONFLICTING",
-  COUPON_UNVERIFIED: "UNVERIFIED",
-  COUPON_NOT_FIRST_PARTY: "UNVERIFIED",
-  COUPON_NOT_STARTED: "VERIFIED",
-  COUPON_DUPLICATE: "VERIFIED",
 } as const satisfies Record<string, DealStatus>;
 export type DealReasonCode = keyof typeof DEAL_REASON_STATUS;
 export type DealReason = { code: DealReasonCode; message: string };
@@ -97,15 +85,6 @@ export const DEAL_REASON_LABEL: Record<DealReasonCode, string> = {
   NOT_NEW_CONDITION: "refurbished / renewed / open-box / pre-owned: its price is not a drop on the new product",
   AVAILABILITY_UNCLEAR: "availability not purchasable",
   DUPLICATE: "duplicate of a listed deal",
-  NO_CODE: "no code",
-  COUPON_INVALID: "invalid / withdrawn",
-  COUPON_EXPIRED: "expired",
-  COUPON_NOT_RESEEN: "not re-seen within the max age",
-  COUPON_CONFLICTING: "conflicting observations",
-  COUPON_UNVERIFIED: "unverified / unknown",
-  COUPON_NOT_FIRST_PARTY: "source not on the official domain",
-  COUPON_NOT_STARTED: "not started yet",
-  COUPON_DUPLICATE: "duplicate of a listed code",
 };
 
 // ── Inputs ────────────────────────────────────────────────────────────────
@@ -422,249 +401,6 @@ export function classifyOffers<O extends DealOfferInput>(items: Array<DealCandid
     for (const k of keys) seen.set(k, o.id ?? url);
   }
   return out;
-}
-
-// ── Coupons ───────────────────────────────────────────────────────────────
-
-/** Default public window for a promo code: verified within the most recent 7 days. */
-export const DEFAULT_COUPON_MAX_AGE_DAYS = 7;
-const DAY_MS = 24 * HOUR_MS;
-
-/**
- * Days a VERIFIED code stays public after it was last seen on its official page
- * (COMMERCE_COUPON_MAX_AGE_DAYS, default 7, 1–90). The ONE setting for the coupon window: the
- * eligibility rule below, the database prefilter (lib/commerce/coupons.ts), the cached /deals data,
- * the coupon re-crawl cadence and the data audit all read it.
- */
-export function couponMaxAgeDays(): number {
-  const n = Number(process.env.COMMERCE_COUPON_MAX_AGE_DAYS);
-  return Number.isFinite(n) && n >= 1 && n <= 90 ? Math.floor(n) : DEFAULT_COUPON_MAX_AGE_DAYS;
-}
-
-/** The oldest lastVerifiedAt still inside the public window at `now`. */
-export function couponVerifiedSince(now: number | Date = Date.now(), maxAgeDays = couponMaxAgeDays()): Date {
-  return new Date((now instanceof Date ? now.getTime() : now) - maxAgeDays * DAY_MS);
-}
-
-/**
- * Where a code was read, by trust:
- *   1 the brand's own official site (its officialDomain)
- *   2 the brand's official merchant store, when it runs on another domain (officialStoreUrl)
- *   3 an APPROVED third-party retailer source (CommerceSource kind RETAILER)
- *   4 an APPROVED third-party coupon site (CommerceSource kind COUPON_SITE)
- * null: anywhere else. Tiers 3–4 are known but never make a code public on their own: a code is
- * VERIFIED only from the brand's own pages, and a third-party listing is not that evidence.
- */
-export type CouponSourceTier = 1 | 2 | 3 | 4 | 5;
-export type ApprovedCouponSource = { domain: string; kind: string };
-export const COUPON_TIER_LABEL: Record<CouponSourceTier, string> = { 1: "Official brand site", 2: "Official brand store", 3: "Approved retailer", 4: "Approved coupon site", 5: "Affiliate feed (Feedico)" };
-
-/** The stored source URL prefix of codes from the Feedico feed (lib/commerce/feedico.ts feedicoSourceUrl). */
-export function feedCouponPrefix(): string {
-  return `${config.feedico.baseUrl()}/api/v1/catalog/coupons`;
-}
-
-/** A code from the approved Feedico affiliate feed (tier 5): public on its own when fresh (owner decision, 2026-10-09). */
-export function isFeedCoupon(sourceUrl: string | null | undefined): boolean {
-  return Boolean(sourceUrl?.startsWith(`${feedCouponPrefix()}?`));
-}
-
-/** The stored source URL prefix of codes read from CouponVault (lib/commerce/couponvault.ts): every page is under its own domain. */
-export function couponVaultPrefix(): string {
-  return `${config.couponVault.baseUrl()}/`;
-}
-
-/** A code read from CouponVault (the owner's own coupon-listing site, tier 5): public on its own when fresh (owner decision, 2026-10-16), the same trust tier as Feedico. */
-export function isCouponVaultCoupon(sourceUrl: string | null | undefined): boolean {
-  return Boolean(sourceUrl?.startsWith(couponVaultPrefix()));
-}
-
-/** Either trusted external feed (Feedico or CouponVault): tier 5. */
-export function isTrustedFeedCoupon(sourceUrl: string | null | undefined): boolean {
-  return isFeedCoupon(sourceUrl) || isCouponVaultCoupon(sourceUrl);
-}
-
-/** The feed's own freshness window (days) for a tier-5 source URL. */
-export function trustedFeedMaxAgeDays(sourceUrl: string | null | undefined): number {
-  return isCouponVaultCoupon(sourceUrl) ? config.couponVault.maxAgeDays() : config.feedico.maxFeedAgeDays();
-}
-
-/** The display label for a tier-5 source URL ("Via Feedico" / "Via CouponVault"). */
-export function trustedFeedLabel(sourceUrl: string | null | undefined): string {
-  return isCouponVaultCoupon(sourceUrl) ? "CouponVault" : "Feedico";
-}
-
-/** Country/region subdomains of non-US storefronts (uk.brand.com, ca.brand.com, eu.brand.com …). */
-const NON_US_HOST_LABEL = /^(uk|gb|ca|au|nz|ie|de|fr|es|it|nl|be|at|ch|se|dk|no|fi|pl|pt|cz|eu|europe|jp|kr|cn|hk|tw|sg|my|ph|th|id|in|ae|sa|za|mx|br|ar|cl|co|intl)$/i;
-/** A path locale that is not US/English: /uk/, /en-gb/, /de-de/, /fr/ … */
-const NON_US_PATH = /^\/(?!us\/|en\/|en-us\/|en_us\/)([a-z]{2}(?:[-_][a-z]{2})?)\//i;
-/** Country-code top-level domains used generically (.co, .io …) count as global, not foreign. */
-const GENERIC_CCTLD = new Set(["us", "co", "io", "ai", "me", "tv", "ly", "so", "gg", "to", "fm", "sh", "cc", "ws", "la", "app", "dev", "xyz", "store", "shop"]);
-/** A region named in the merchant's programme name: "Acme UK", "Brand DE", "Shop (EU)". US/WW/global stay. */
-const NON_US_NAME = /(?:^|[\s(\-–|/])(UK|GB|DE|FR|IT|ES|NL|BE|AT|CH|SE|DK|NO|FI|PL|PT|IE|EU|AU|NZ|CA|JP|KR|IN|SG|HK|MX|BR|AE|SA|ZA|CN|TW|MY|PH|TH|CZ|RO|HU|GR|TR|IL|AR|CL|EUROPE|AUSTRALIA|CANADA|GERMANY|FRANCE|ITALY|SPAIN|INDIA)(?=$|[\s)\-–|/,])/;
-/** Currency other than USD stated in the offer text. */
-const NON_USD_TEXT = /[£€¥₹]|\b(?:GBP|EUR|CAD|AUD|NZD|JPY|INR|CHF|SEK|DKK|NOK|PLN|MXN|BRL|AED|SGD|HKD)\b|\b(?:C|A|NZ|S|HK)\$/;
-
-/**
- * Why a feed code is not for the US market (null = it is): the merchant is a country storefront
- * (subdomain, path locale or country domain), its programme names a non-US region, or the offer states
- * a non-USD currency. The site lists US coupons only (owner decision, 2026-10-09).
- */
-export function nonUsFeedMarket(merchantUrl: string | null | undefined, text: string | null | undefined, merchant?: string | null): string | null {
-  if (merchantUrl) {
-    try {
-      const u = new URL(/^https?:\/\//i.test(merchantUrl) ? merchantUrl : `https://${merchantUrl}`);
-      const host = u.hostname.toLowerCase().replace(/^www\./, "");
-      const labels = host.split(".");
-      if (labels.length > 2 && NON_US_HOST_LABEL.test(labels[0])) return `non-US storefront (${u.hostname})`;
-      const tld = labels.at(-1) ?? "";
-      const second = labels.at(-2) ?? "";
-      if (tld.length === 2 && !GENERIC_CCTLD.has(tld)) return `non-US country domain (.${["co", "com", "net", "org"].includes(second) ? `${second}.` : ""}${tld})`;
-      if (NON_US_PATH.test(`${u.pathname.replace(/\/?$/, "/")}`)) return `non-US storefront (${u.hostname}${u.pathname})`;
-    } catch {
-      /* unparsable: decided by the name and the text */
-    }
-  }
-  const region = merchant?.match(NON_US_NAME);
-  if (region) return `non-US programme (${region[1]})`;
-  const m = text?.match(NON_USD_TEXT);
-  return m ? `non-USD offer (${m[0]})` : null;
-}
-
-export function couponSourceTier(sourceUrl: string | null | undefined, brand: DealBrandInput, approved: readonly ApprovedCouponSource[] = []): CouponSourceTier | null {
-  if (isTrustedFeedCoupon(sourceUrl)) return 5;
-  const host = sourceUrl ? hostOf(sourceUrl) : null;
-  if (!host) return null;
-  const reg = registrableDomain(host.replace(/^www\./, ""));
-  if (brand) {
-    if (bareDomain(brand.officialDomain) === reg) return 1;
-    if (officialDomainsOf(brand).has(reg)) return 2;
-  }
-  const src = approved.find((a) => bareDomain(a.domain) === reg);
-  if (src) return src.kind === "RETAILER" ? 3 : 4;
-  return null;
-}
-
-export type DealCouponInput = {
-  id?: string;
-  /** Grouping key for duplicates / conflicts (with merchant as a fallback). */
-  brandId?: string | null;
-  merchant?: string | null;
-  code: string | null;
-  status: string;
-  /** The offer exactly as stated; two official pages stating different offers for one code conflict. */
-  discount?: string | null;
-  startsAt: Date | string | null;
-  expiresAt: Date | string | null;
-  lastVerifiedAt: Date | string | null;
-  observedAt?: Date | string | null;
-  sourceUrl: string | null;
-  /** The brand the code belongs to: its source page must be on the brand's official site or store. Without it the source cannot be checked and the code is not public. */
-  brand?: DealBrandInput;
-};
-
-export type CouponDealVerdict = { status: DealStatus; reasons: DealReason[] };
-export type CouponStatusOptions = { maxAgeDays?: number; approvedSources?: readonly ApprovedCouponSource[] };
-
-/**
- * The status of ONE stored code. ACTIVE (public) only when ALL hold:
- *   - a code, stored VERIFIED (first-party evidence in the latest crawl of its page)
- *   - started (no stated start, or the stated start has passed) and not expired (no stated
- *     expiry, or it is still ahead; a stored EXPIRED is final)
- *   - lastVerifiedAt within the last COMMERCE_COUPON_MAX_AGE_DAYS (7) days, inclusive
- *   - its source page on the brand's official site (tier 1) or official store (tier 2)
- * Otherwise:
- *   INVALID      no code, or stored INVALID (withdrawn from the official page / marked invalid)
- *   EXPIRED      stored EXPIRED, its stated expiry has passed, or not re-verified within the window
- *   CONFLICTING  stored CONFLICTING (first-party observations disagree)
- *   UNVERIFIED   stored UNVERIFIED / UNKNOWN, no brand to check against, or a source that is not
- *                the brand's own (an approved third-party source included)
- *   VERIFIED     verified, but its stated start date is still ahead
- * Duplicates and conflicts ACROSS rows are decided by classifyCoupons; public surfaces use it.
- */
-export function couponDealStatus(coupon: DealCouponInput, now: number | Date = Date.now(), opts: CouponStatusOptions = {}): CouponDealVerdict {
-  const nowMs = now instanceof Date ? now.getTime() : now;
-  const reasons: DealReason[] = [];
-  const add = (code: DealReasonCode, message: string) => reasons.push({ code, message });
-  if (!displayText(coupon.code)) add("NO_CODE", "no code");
-  if (coupon.status === "INVALID") add("COUPON_INVALID", "marked INVALID (no longer published, or marked invalid)");
-  const expires = time(coupon.expiresAt);
-  if (coupon.status === "EXPIRED") add("COUPON_EXPIRED", "marked EXPIRED");
-  else if (Number.isFinite(expires) && expires <= nowMs) add("COUPON_EXPIRED", `stated expiry ${new Date(expires).toISOString()} has passed`);
-  if (coupon.status === "CONFLICTING") add("COUPON_CONFLICTING", "first-party observations disagree");
-  const tier = couponSourceTier(coupon.sourceUrl, coupon.brand, opts.approvedSources);
-  // Feedico feed codes are stored UNVERIFIED (not seen on the brand's own page) and are public in their own right.
-  const feed = tier === 5;
-  if (!["VERIFIED", "INVALID", "EXPIRED", "CONFLICTING"].includes(coupon.status) && !(feed && coupon.status === "UNVERIFIED")) add("COUPON_UNVERIFIED", `status ${coupon.status}`);
-  if (!coupon.brand) add("COUPON_NOT_FIRST_PARTY", feed ? "no brand to attribute the feed code to" : "no brand to check the source page against");
-  else if (tier === null) add("COUPON_NOT_FIRST_PARTY", "the source page is not on the brand's official domain");
-  else if (tier === 3 || tier === 4) add("COUPON_NOT_FIRST_PARTY", `${COUPON_TIER_LABEL[tier].toLowerCase()}: a third-party listing never verifies a code on its own`);
-  if (feed && coupon.status === "UNVERIFIED") {
-    // Fresh: observed in a sync of its own feed within that feed's own max-age window.
-    const feedLabel = trustedFeedLabel(coupon.sourceUrl);
-    const maxAge = trustedFeedMaxAgeDays(coupon.sourceUrl) * DAY_MS;
-    const seen = time(coupon.observedAt);
-    if (!Number.isFinite(seen) || nowMs - seen > maxAge) add("COUPON_NOT_RESEEN", Number.isFinite(seen) ? `last listed by ${feedLabel} ${Math.floor((nowMs - seen) / DAY_MS)} days ago` : "never listed");
-    const starts = time(coupon.startsAt);
-    if (Number.isFinite(starts) && starts > nowMs) add("COUPON_NOT_STARTED", `starts ${new Date(starts).toISOString()}`);
-  }
-  if (coupon.status === "VERIFIED") {
-    const maxAge = (opts.maxAgeDays ?? couponMaxAgeDays()) * DAY_MS;
-    const seen = time(coupon.lastVerifiedAt);
-    if (!Number.isFinite(seen) || nowMs - seen > maxAge) add("COUPON_NOT_RESEEN", Number.isFinite(seen) ? `last verified on the official page ${Math.floor((nowMs - seen) / DAY_MS)} days ago` : "never verified");
-    const starts = time(coupon.startsAt);
-    if (Number.isFinite(starts) && starts > nowMs) add("COUPON_NOT_STARTED", `starts ${new Date(starts).toISOString()}`);
-  }
-  return { status: statusOf(reasons), reasons };
-}
-
-const couponKey = (c: DealCouponInput) => `${c.brandId ?? bareDomain(c.brand?.officialDomain) ?? (c.merchant ?? "").toLowerCase()}|${(displayText(c.code) ?? "").toUpperCase()}`;
-
-/**
- * Statuses for a set of stored codes, with conflicts and duplicates across rows resolved. Among the
- * codes that are otherwise ACTIVE, grouped by (brand, code):
- *   - CONFLICTING when another row of the same code is stored CONFLICTING and was observed within the
- *     window, or the ACTIVE rows state a different offer or a different expiry;
- *   - otherwise one row is kept (lower tier first, then the most recently verified) and the others
- *     become VERIFIED with reason COUPON_DUPLICATE.
- */
-export function classifyCoupons<C extends DealCouponInput>(rows: readonly C[], now: number | Date = Date.now(), opts: CouponStatusOptions = {}): Array<{ coupon: C; verdict: CouponDealVerdict }> {
-  const nowMs = now instanceof Date ? now.getTime() : now;
-  const maxAge = (opts.maxAgeDays ?? couponMaxAgeDays()) * DAY_MS;
-  const out = rows.map((coupon) => ({ coupon, verdict: couponDealStatus(coupon, nowMs, opts) }));
-  const groups = new Map<string, typeof out>();
-  for (const x of out) groups.set(couponKey(x.coupon), [...(groups.get(couponKey(x.coupon)) ?? []), x]);
-  for (const group of groups.values()) {
-    const active = group.filter((x) => x.verdict.status === "ACTIVE");
-    if (!active.length) continue;
-    // The brand's own page outranks the feed: when an official row is active, terms are judged among
-    // official rows only and a feed row of the same code is a duplicate, never a conflict.
-    const isFeed = (x: (typeof out)[number]) => isTrustedFeedCoupon(x.coupon.sourceUrl);
-    const official = active.filter((x) => !isFeed(x));
-    const judged = official.length ? official : active;
-    const storedConflict = group.some((x) => x.coupon.status === "CONFLICTING" && (!official.length || !isFeed(x)) && nowMs - time(x.coupon.observedAt ?? x.coupon.lastVerifiedAt) <= maxAge);
-    const offers = new Set(judged.map((x) => displayText(x.coupon.discount)?.toLowerCase()).filter(Boolean));
-    const ends = new Set(judged.map((x) => time(x.coupon.expiresAt)).filter(Number.isFinite));
-    if (storedConflict || offers.size > 1 || ends.size > 1) {
-      const message = storedConflict ? "another official page's observation of this code conflicts" : "official pages state different terms for this code";
-      for (const x of active) x.verdict = { status: "CONFLICTING", reasons: [{ code: "COUPON_CONFLICTING", message }] };
-      continue;
-    }
-    const tierOf = (x: (typeof out)[number]) => couponSourceTier(x.coupon.sourceUrl, x.coupon.brand, opts.approvedSources) ?? 9;
-    active.sort((a, b) => tierOf(a) - tierOf(b) || time(b.coupon.lastVerifiedAt) - time(a.coupon.lastVerifiedAt));
-    for (const x of active.slice(1)) x.verdict = { status: "VERIFIED", reasons: [{ code: "COUPON_DUPLICATE", message: `same code already listed (${active[0].coupon.id ?? active[0].coupon.sourceUrl})` }] };
-  }
-  return out;
-}
-
-/**
- * THE public coupon rule: the rows that may be shown anywhere public (/deals, the homepage rail,
- * review pages, /api/commerce/deals, search), in input order. Everything else is kept for history.
- */
-export function publicCoupons<C extends DealCouponInput>(rows: readonly C[], now: number | Date = Date.now(), opts: CouponStatusOptions = {}): C[] {
-  return classifyCoupons(rows, now, opts)
-    .filter((x) => x.verdict.status === "ACTIVE")
-    .map((x) => x.coupon);
 }
 
 /** Counts by status plus the most common reason codes per status (Admin). */

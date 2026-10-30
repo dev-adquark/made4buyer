@@ -4,37 +4,31 @@ import { CATEGORIES } from "../../lib/taxonomy/definitions";
 import { cleanupDealFixtures, db, disconnect, FIX, HIDDEN_TEXT, seedAndPublish, seedDealFixtures } from "./deals-fixtures";
 
 /**
- * The homepage rails: "Price drops" and "Latest coupons" (components/home-rail.tsx) and "Browse by
- * category" (the issue-panel rail). Multi-card rails need more than the one drop and one code that
- * deals-fixtures.ts seeds, so this spec adds test-only offers, codes and three published guides
+ * The homepage rail: "Price drops" (components/home-rail.tsx) and "Browse by
+ * category" (the issue-panel rail). Multi-card rails need more than the one drop that
+ * deals-fixtures.ts seeds, so this spec adds test-only offers and three published guides
  * (so three categories have content) to the E2E database, and removes all of them afterwards, so
  * pipeline.spec.ts still starts from a database without commerce data or published content.
  *
  * Checked: what the rails list (and never list), Prev/Next paging and their disabled state at the
  * ends, keyboard scrolling of a focused rail, touch swipe on a phone profile, no page-level
  * horizontal overflow from 320 to 1920 px, compact category panels on phones, axe, and that the deal
- * rails disappear when there is nothing verified.
+ * rail disappears when there is nothing verified.
  */
 
 const BASE = `http://localhost:${process.env.E2E_PORT ?? 3100}`;
 const HOUR = 3_600_000;
-const DAY = 24 * HOUR;
 const SITE = "https://www.slumberline.com";
 const EXTRA_DROPS = 8;
-/** /deals and the homepage list at most 6 codes per brand (loadPromoCodes): the fixture code plus five. */
-const EXTRA_CODES = 5;
 const GUIDE_SOURCE = "e2e-home-rails";
-/** An 8-day-old VERIFIED code: outside the 7-day coupon window, never public. */
-const OLD_CODE = "OLDWEEK8";
 const WIDTHS = [320, 360, 375, 390, 430, 480, 768, 834, 1024, 1280, 1440, 1600, 1920] as const;
 
 const extraProduct = (i: number) => ({ name: `Slumberline Rail Test Pillow ${i + 1}`, url: `${SITE}/products/e2e-rail-pillow-${i + 1}`, sku: `SL-E2E-RAIL-${i + 1}`, price: 100 + i * 10, listPrice: 220 + i * 10 });
-const extraCode = (i: number) => ({ code: `RAILCODE${i + 1}`, discount: `${11 + i}% off rail test bedding` });
 const guideCategories = CATEGORIES.slice(0, 3).map((c) => c.slug);
 
 let api: APIRequestContext;
 
-/** Test-only rows on top of deals-fixtures: more ACTIVE drops and codes, one stale code, three guides. */
+/** Test-only rows on top of deals-fixtures: more ACTIVE drops and three guides. */
 async function seedHomeExtras() {
   const now = Date.now();
   const { brandId } = await seedDealFixtures(new Date(now));
@@ -58,12 +52,6 @@ async function seedHomeExtras() {
     };
     await db().commerceOffer.upsert({ where: { productId_destinationUrl: { productId: product.id, destinationUrl: p.url } }, create: { productId: product.id, destinationUrl: p.url, ...offer }, update: offer });
   }
-  const coupon = async (code: string, discount: string, lastVerifiedAt: Date) => {
-    const data = { brandId, title: `${discount} at ${FIX.brand.name}`, discount, discountType: "PERCENT", startsAt: new Date(now - 10 * DAY), expiresAt: null, merchantUrl: SITE, status: "VERIFIED", verificationEvidence: "Code listed on the brand's own offers page", observedAt: lastVerifiedAt, lastVerifiedAt };
-    await db().commerceCoupon.upsert({ where: { merchant_code_sourceUrl: { merchant: FIX.brand.name, code, sourceUrl: FIX.promoUrl } }, create: { merchant: FIX.brand.name, code, sourceUrl: FIX.promoUrl, ...data }, update: data });
-  };
-  for (let i = 0; i < EXTRA_CODES; i++) await coupon(extraCode(i).code, extraCode(i).discount, new Date(now - (i + 2) * HOUR));
-  await coupon(OLD_CODE, "8% off for the e2e window test", new Date(now - 8 * DAY));
 
   for (const [i, slug] of guideCategories.entries()) {
     const id = `${GUIDE_SOURCE}-${slug}`;
@@ -107,7 +95,6 @@ test.afterAll(async () => {
 });
 
 const dropsRail = (page: Page) => page.getByRole("region", { name: "Price drops", exact: true });
-const codesRail = (page: Page) => page.getByRole("region", { name: "Latest coupons", exact: true });
 const prevOf = (page: Page, label: string) => page.getByRole("button", { name: `Previous: ${label}` });
 const nextOf = (page: Page, label: string) => page.getByRole("button", { name: `Next: ${label}` });
 const scrollLeft = (rail: Locator) => rail.evaluate((el) => el.scrollLeft);
@@ -180,10 +167,10 @@ async function overflow(page: Page) {
   });
 }
 
-test("home: the price-drop and coupon rails list every verified item and nothing else", async ({ page }) => {
+test("home: the price-drop rail lists every verified item and nothing else", async ({ page }) => {
   const res = await page.goto("/");
   expect(res?.status()).toBe(200);
-  const section = page.getByRole("region", { name: "Deals and coupons" });
+  const section = page.getByRole("region", { name: "Deals", exact: true });
   await expect(section).toBeVisible();
 
   const drops = dropsRail(page);
@@ -195,17 +182,8 @@ test("home: the price-drop and coupon rails list every verified item and nothing
   for (const t of shownDrops) expect(allDrops.some((n) => t.includes(n)), t.slice(0, 60)).toBe(true);
   await expect(page.getByRole("heading", { name: `Price drops (${1 + EXTRA_DROPS})` })).toBeVisible();
 
-  const codes = codesRail(page);
-  await expect(codes).toBeVisible();
-  await expect(codes.locator(".hr-list > li")).toHaveCount(1 + EXTRA_CODES);
-  const listed = await codes.locator("code").allTextContents();
-  expect([...listed].sort()).toEqual([FIX.codes.verified, ...Array.from({ length: EXTRA_CODES }, (_, i) => extraCode(i).code)].sort());
-  await expect(page.getByRole("heading", { name: "Latest coupons", exact: true })).toBeVisible();
-  // A small rail on the homepage; every coupon is on /coupons.
-  await expect(page.getByRole("link", { name: `All ${1 + EXTRA_CODES} coupons` })).toHaveAttribute("href", "/coupons");
-
   const text = await section.innerText();
-  for (const hidden of [...HIDDEN_TEXT, OLD_CODE]) expect(text, `"${hidden}" must not be listed`).not.toContain(hidden);
+  for (const hidden of HIDDEN_TEXT) expect(text, `"${hidden}" must not be listed`).not.toContain(hidden);
   await expect(section.getByRole("link", { name: /All deals/ })).toHaveAttribute("href", "/deals");
 });
 
@@ -213,7 +191,7 @@ test("home: Prev/Next page the rail and are disabled at its ends", async ({ page
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
   await settle(page);
-  for (const [label, rail] of [["Price drops", dropsRail(page)], ["Latest coupons", codesRail(page)]] as const) {
+  for (const [label, rail] of [["Price drops", dropsRail(page)]] as const) {
     await rail.scrollIntoViewIfNeeded();
     const prev = prevOf(page, label);
     const next = nextOf(page, label);
@@ -289,7 +267,7 @@ test("home: touch swipe scrolls a rail on a phone", async ({ browser }) => {
   const page = await context.newPage();
   await page.goto("/");
   await settle(page);
-  for (const rail of [dropsRail(page), codesRail(page)]) {
+  for (const rail of [dropsRail(page)]) {
     await rail.scrollIntoViewIfNeeded();
     const box = (await rail.boundingBox())!;
     expect(await scrollLeft(rail)).toBe(0);
@@ -358,15 +336,14 @@ test("home: no serious or critical axe violations (desktop and phone)", async ({
   }
 });
 
-test("home: with nothing verified the deal and coupon rails are absent", async ({ page }) => {
+test("home: with nothing verified the deal rail is absent", async ({ page }) => {
   await removeHomeExtras();
   await page.goto("/");
-  await expect(page.getByRole("region", { name: "Deals and coupons" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Deals", exact: true })).toHaveCount(0);
   await expect(dropsRail(page)).toHaveCount(0);
-  await expect(codesRail(page)).toHaveCount(0);
   await expect(page.locator(".hr-track")).toHaveCount(0);
   const text = await page.locator("body").innerText();
-  for (const gone of [FIX.valid.product, FIX.codes.verified, extraProduct(0).name, extraCode(0).code]) expect(text).not.toContain(gone);
+  for (const gone of [FIX.valid.product, extraProduct(0).name]) expect(text).not.toContain(gone);
 });
 
 test("home: unique title, meta description, Open Graph and a JSON-LD block in <head>", async ({ page }) => {

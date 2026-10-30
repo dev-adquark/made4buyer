@@ -42,7 +42,7 @@ export default async function CommerceRunsPage({ searchParams }: { searchParams:
       <h1>Commerce runs</h1>
       <Flash ok={param(sp, "ok")} error={param(sp, "error")} />
       <p className="muted">
-        Every Apify run the commerce engine started, and every attempt it skipped or that failed to start (with the reason). Found products, deals and coupons are what the run’s raw records currently source: an offer observed again by a later run moves to that run. A deal here is an offer whose page stated a list price
+        Every Apify run the commerce engine started, and every attempt it skipped or that failed to start (with the reason). Found products and deals are what the run’s raw records currently source: an offer observed again by a later run moves to that run. A deal here is an offer whose page stated a list price
         above the price; whether it is shown publicly is decided by its deal status (<Link href="/admin/commerce/deals">Deals</Link>).
       </p>
 
@@ -117,7 +117,7 @@ export default async function CommerceRunsPage({ searchParams }: { searchParams:
                 Extracted / accepted / rejected
               </th>
               <th scope="col" className="num">
-                Products / deals / coupons
+                Products / deals
               </th>
               <th scope="col">Failures</th>
               <th scope="col" className="num">
@@ -164,8 +164,8 @@ export default async function CommerceRunsPage({ searchParams }: { searchParams:
                 <td data-label="Extracted / accepted / rejected" className="num">
                   {num(r.extracted)} / {num(r.accepted)} / {num(r.rejected)}
                 </td>
-                <td data-label="Products / deals / coupons" className="num">
-                  {r.found.products} / {r.found.deals} / {r.found.coupons}
+                <td data-label="Products / deals" className="num">
+                  {r.found.products} / {r.found.deals}
                 </td>
                 <td data-label="Failures" className="small" style={{ wordBreak: "break-word" }}>
                   {r.errors.count ? (

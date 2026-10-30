@@ -3,7 +3,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Collage from "@/components/collage";
 import EmptyState from "@/components/empty-state";
-import HomeCouponCard from "@/components/home-coupon-card";
 import HomeDealCard from "@/components/home-deal-card";
 import HomeRail from "@/components/home-rail";
 import ReviewCard, { FeatureStory, shownDate } from "@/components/review-card";
@@ -51,7 +50,7 @@ function SpecRows({ rows }: { rows: Array<[string, string | null | undefined]> }
 }
 
 /** How many cards each homepage rail holds (the rest are one click away on /deals). */
-/** Cards per homepage rail (every item is on /deals and /coupons): a lighter homepage, faster first paint. */
+/** Cards per homepage rail (every item is on /deals): a lighter homepage, faster first paint. */
 const RAIL_SIZE = 8;
 
 /**
@@ -82,11 +81,10 @@ export default async function Home() {
     comparePair(),
     trustStats(),
     allCategoryPhotos(),
-    officialDeals().catch(() => ({ drops: [], codes: [], checkedAt: null })),
+    officialDeals().catch(() => ({ drops: [], checkedAt: null })),
   ]);
-  // Deals and coupons: ACTIVE drops and public codes (official, or the Feedico feed) from officialDeals(), the same list /deals shows; nothing when none.
+  // Deals: ACTIVE price drops from officialDeals(), the same list /deals shows; nothing when none.
   const railDrops = verified.drops.slice(0, RAIL_SIZE);
-  const railCodes = verified.codes.slice(0, RAIL_SIZE);
   const dealImages = await dealImagesFor(railDrops.map((d) => d.id)).catch(() => new Map<string, DealImage>());
   const lead = reviews[0];
   const leadImage = lead ? await resolveCardImage(lead) : null;
@@ -258,36 +256,18 @@ export default async function Home() {
         </div>
       </section>
 
-      {/* ── Verified deals + latest coupons: the same data and rules as /deals; absent without any ── */}
-      {railDrops.length + railCodes.length > 0 && (
+      {/* ── Verified deals: the same data and rules as /deals; absent without any ── */}
+      {railDrops.length > 0 && (
         <section className="section home-deals" aria-labelledby="verified-deals-title">
           <div className="wrap">
-            <SectionHeader id="verified-deals-title" label={`${verified.drops.length + verified.codes.length} current`} title="Deals and coupons" action={<Link className="arrow-link" href="/deals">All deals</Link>}>
-              Price drops checked on the brand’s official site within the last 48 hours: in stock, unexpired, with the saving worked out from the page’s own prices. Coupons from brands’ own sites, or verified by Made4Buyers.
+            <SectionHeader id="verified-deals-title" label={`${verified.drops.length} current`} title="Deals" action={<Link className="arrow-link" href="/deals">All deals</Link>}>
+              Price drops checked on the brand’s official site within the last 48 hours: in stock, unexpired, with the saving worked out from the page’s own prices.
             </SectionHeader>
             {railDrops.length > 0 && (
               <HomeRail id="home-price-drops" label="Price drops" title={`Price drops (${verified.drops.length})`}>
                 {railDrops.map((d) => (
                   <li key={d.id}>
                     <HomeDealCard d={d} image={dealImages.get(d.id)} />
-                  </li>
-                ))}
-              </HomeRail>
-            )}
-            {railCodes.length > 0 && (
-              <HomeRail
-                id="home-coupons"
-                label="Latest coupons"
-                title="Latest coupons"
-                action={
-                  <Link className="arrow-link" href="/coupons">
-                    All {verified.codes.length} coupons
-                  </Link>
-                }
-              >
-                {railCodes.map((c) => (
-                  <li key={c.id}>
-                    <HomeCouponCard c={c} />
                   </li>
                 ))}
               </HomeRail>

@@ -81,10 +81,10 @@ export async function apifyCommerceCost(): Promise<CostInfo> {
   }
 }
 
-/** Feedico coupon feed: the account's Free plan (code comment at lib/config.ts, config.feedico), request-quota limited, not billed per request. */
-export function feedicoCost(): CostInfo {
-  if (!config.feedico.apiKey()) return { nature: "FREE", label: "Free — not configured", detail: "FEEDICO_API_KEY is not set, so no request is ever made." };
-  return { nature: "FREE", label: "Free", detail: `Free plan; the sync stops at ${config.feedico.monthlyRequestBudget()} requests/month (a quota, not a charge).` };
+/** Price search: the owner's own engine, queried live per search; no per-call charge is known to this app. */
+export function priceSearchCost(): CostInfo {
+  if (!config.priceSearch.url()) return { nature: "FREE", label: "Not configured", detail: "PRICE_SEARCH_API_URL is not set, so no request is ever made." };
+  return { nature: "UNKNOWN", label: "Own engine — cost not tracked here", detail: `Your own price engine; whatever it charges is set on its side. One call per distinct search (cached ${Math.round(config.priceSearch.cacheSeconds() / 60)} min), at most 30 searches/minute per visitor IP.` };
 }
 
 /** Pexels: free-tier image search (enrich-images job), rate-limited, not billed per request. */

@@ -6,7 +6,7 @@ import { log } from "@/lib/log";
 import { checkSchema } from "./schema-check";
 
 /**
- * Guard for every call to a PAID / QUOTA API (Apify, Feedico, Pexels, the image enrichment service,
+ * Guard for every call to a PAID / QUOTA API (Apify, Pexels, the image enrichment service,
  * Keyword-to-Blog, the Content API). Rule: one call per unit of work per trigger — no duplicate, no
  * retry, no parallel call — and every call is validated before it is made and after it returns.
  *
@@ -26,7 +26,7 @@ import { checkSchema } from "./schema-check";
  * serial() makes calls to one API one at a time (no parallel calls) within the process.
  */
 
-export type PaidApi = "apify" | "feedico" | "pexels" | "image-service" | "keyword-to-blog" | "content-api" | "rewrite";
+export type PaidApi = "apify" | "pexels" | "image-service" | "keyword-to-blog" | "content-api" | "rewrite";
 export type GuardFailure = { code: string; reason: string };
 export type PreflightCheck = () => GuardFailure | null | Promise<GuardFailure | null>;
 

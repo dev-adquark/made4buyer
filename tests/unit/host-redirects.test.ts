@@ -11,8 +11,8 @@ describe("one public host: https://made4buyers.com", () => {
     for (const r of hosts) {
       expect(r).toMatchObject({ destination: "https://made4buyers.com/:path", permanent: true });
       const re = new RegExp(`^/${r.source.slice(r.source.indexOf("(") + 1, r.source.lastIndexOf(")"))}$`);
-      for (const p of ["/", "/deals", "/review/x", "/coupons?page=2".split("?")[0]]) expect(re.test(p), p).toBe(true);
-      for (const p of ["/api/cron/feedico-coupons", "/api/health", "/_next/static/chunks/a.js"]) expect(re.test(p), p).toBe(false);
+      for (const p of ["/", "/deals", "/review/x", "/guides"]) expect(re.test(p), p).toBe(true);
+      for (const p of ["/api/cron/commerce-collect", "/api/health", "/_next/static/chunks/a.js"]) expect(re.test(p), p).toBe(false);
     }
   });
 });

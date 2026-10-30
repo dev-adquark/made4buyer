@@ -3,7 +3,6 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
 import { classifyOfferStatuses, dealStatusCounts } from "@/lib/commerce/classify";
-import { markExpiredCoupons, recordDisappearances, upsertCoupons, type NormalizedCoupon } from "@/lib/commerce/coupons";
 import { runLinkValidation } from "@/lib/commerce/link-check";
 import { runOfficialVerify } from "@/lib/commerce/official";
 import {
@@ -40,7 +39,7 @@ beforeAll(async () => {
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  restore = withEnv({ PRODUCT_PRICE_MAX_AGE_HOURS: undefined, COMMERCE_LINK_CHECK_DELAY_MS: "0", COMMERCE_COUPON_MAX_AGE_DAYS: undefined, AFFILIATE_PROVIDER: undefined });
+  restore = withEnv({ PRODUCT_PRICE_MAX_AGE_HOURS: undefined, COMMERCE_LINK_CHECK_DELAY_MS: "0", AFFILIATE_PROVIDER: undefined });
 });
 afterAll(async () => {
   restore();
@@ -130,28 +129,6 @@ describe("events for every check kind (including unchanged checks)", () => {
     expect((await events("OFFICIAL", missing.id)).map((e) => e.result)).toEqual(["NOT_FOUND", "NOT_FOUND"]);
     expect((await db.commerceOffer.findUniqueOrThrow({ where: { id: offer.id } })).dealStatus).toBe("ACTIVE");
   });
-
-  it("COUPON: every verification at collect (observed, missing, expired), with evidence", async () => {
-    const brand = await db.commerceBrand.create({ data: { name: "Acme", slug: "acme", officialDomain: "acme-audio.com", categories: [] } });
-    const c: NormalizedCoupon = { merchant: "Acme", code: "SAVE10", title: null, description: null, discount: "10% off", discountType: "PERCENT", startsAt: null, expiresAt: null, eligibility: null, restrictions: null, sourceUrl: "https://www.acme-audio.com/promotions", merchantUrl: null, firstParty: true, evidence: "MARKED", sufficient: true, conflict: null };
-    const t0 = new Date(Date.now() - 2 * DAY);
-    await upsertCoupons({ brandId: brand.id, coupons: [c, { ...c, code: "OLD5", expiresAt: new Date(Date.now() + DAY) }], observedAt: t0, now: t0 });
-    await upsertCoupons({ brandId: brand.id, coupons: [c], observedAt: new Date(t0.getTime() + HOUR), now: new Date(t0.getTime() + HOUR) }); // unchanged re-observation
-    const save10 = await db.commerceCoupon.findFirstOrThrow({ where: { code: "SAVE10" } });
-    const ev = await events("COUPON", save10.id);
-    expect(ev.map((e) => e.result)).toEqual(["VERIFIED", "VERIFIED"]);
-    expect(ev[0].reason).toMatch(/^Published on https:\/\/www\.acme-audio\.com\/promotions/);
-    expect(ev[1].details).toMatchObject({ code: "SAVE10", previous: "VERIFIED", changed: false, check: "OBSERVED" });
-
-    // Not on the page in a later crawl: a check, recorded even though it is the first miss.
-    await recordDisappearances({ merchant: "Acme", sourceUrl: c.sourceUrl, presentCodes: ["SAVE10"] });
-    const old5 = await db.commerceCoupon.findFirstOrThrow({ where: { code: "OLD5" } });
-    expect((await events("COUPON", old5.id)).map((e) => (e.details as { check: string }).check)).toEqual(["OBSERVED", "MISSING"]);
-    // Its stated expiry passes.
-    await markExpiredCoupons(new Date(Date.now() + 2 * DAY));
-    const last = (await events("COUPON", old5.id)).at(-1)!;
-    expect(last).toMatchObject({ result: "EXPIRED", details: expect.objectContaining({ check: "EXPIRY", changed: true }) });
-  });
 });
 
 describe("pruneVerificationEvents", () => {
@@ -178,8 +155,8 @@ describe("pruneVerificationEvents", () => {
 
   it("runs as part of the cache-cleanup job", async () => {
     await recordVerification([
-      { entityType: "coupon", entityId: "c", kind: "COUPON", result: "VERIFIED", checkedAt: new Date(Date.now() - 200 * DAY) },
-      { entityType: "coupon", entityId: "c", kind: "COUPON", result: "VERIFIED", checkedAt: new Date(Date.now() - DAY) },
+      { entityType: "offer", entityId: "c", kind: "LINK", result: "OK", checkedAt: new Date(Date.now() - 200 * DAY) },
+      { entityType: "offer", entityId: "c", kind: "LINK", result: "OK", checkedAt: new Date(Date.now() - DAY) },
     ]);
     const r = (await JOBS["cleanup-cache"].run("test")) as { verificationEventsPruned: number };
     expect(r.verificationEventsPruned).toBe(1);

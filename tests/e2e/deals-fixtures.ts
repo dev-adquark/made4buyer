@@ -37,12 +37,10 @@ export const FIX = {
   outOfStock: { product: "Slumberline Weighted Blanket", url: `${SITE}/products/weighted-blanket` },
   broken: { product: "Slumberline Platform Bed Frame", url: `${SITE}/products/platform-bed-frame` },
   sentinel: { product: "Slumberline cache sentinel", url: `${SITE}/products/e2e-cache-sentinel` },
-  promoUrl: `${SITE}/pages/offers`,
-  codes: { verified: "SLEEP20", verifiedDiscount: "20% off sitewide", expired: "SPRING15", unverified: "MAYBE10" },
 } as const;
 
 /** Text of rows that must never reach a public page. */
-export const HIDDEN_TEXT = [FIX.stale.product, FIX.outOfStock.product, FIX.broken.product, FIX.sentinel.product, FIX.codes.expired, FIX.codes.unverified, "utm_source"];
+export const HIDDEN_TEXT = [FIX.stale.product, FIX.outOfStock.product, FIX.broken.product, FIX.sentinel.product, "utm_source"];
 
 let client: PrismaClient | null = null;
 export function db(): PrismaClient {
@@ -89,33 +87,9 @@ async function offer(productId: string, destinationUrl: string, o: OfferSeed) {
   return db().commerceOffer.upsert({ where: { productId_destinationUrl: { productId, destinationUrl } }, create: { productId, destinationUrl, ...data }, update: data });
 }
 
-type CouponSeed = { code: string; status: string; discount: string; expiresAt: Date | null; lastVerifiedAt: Date | null };
-async function coupon(brandId: string, c: CouponSeed, now: Date) {
-  const data = {
-    brandId,
-    title: `${c.discount} at ${FIX.brand.name}`,
-    discount: c.discount,
-    discountType: "PERCENT",
-    startsAt: new Date(now.getTime() - 3 * DAY),
-    expiresAt: c.expiresAt,
-    eligibility: "New and returning customers",
-    restrictions: null,
-    merchantUrl: SITE,
-    status: c.status,
-    verificationEvidence: c.status === "VERIFIED" ? "Code and terms listed on the brand's own offers page" : null,
-    observedAt: c.lastVerifiedAt ?? now,
-    lastVerifiedAt: c.lastVerifiedAt,
-  };
-  return db().commerceCoupon.upsert({
-    where: { merchant_code_sourceUrl: { merchant: FIX.brand.name, code: c.code, sourceUrl: FIX.promoUrl } },
-    create: { merchant: FIX.brand.name, code: c.code, sourceUrl: FIX.promoUrl, ...data },
-    update: data,
-  });
-}
-
 /**
- * Seeds the brand, products, offers and codes. The STALE offer and the EXPIRED code are stored the way
- * the engine last saw them (FRESH / VERIFIED) with an old observation / past expiry: the
+ * Seeds the brand, products and offers. The STALE offer is stored the way
+ * the engine last saw it (FRESH) with an old observation: the
  * commerce-collect job then ages them, exactly as in production, and that change purges the "deals"
  * cache (lib/commerce/revalidate.ts), so the pages read the new rows immediately.
  */
@@ -123,8 +97,8 @@ export async function seedDealFixtures(now = new Date()) {
   const t = now.getTime();
   const brand = await db().commerceBrand.upsert({
     where: { slug: FIX.brand.slug },
-    create: { slug: FIX.brand.slug, name: FIX.brand.name, officialDomain: FIX.brand.domain, officialStoreUrl: SITE, categories: [FIX.brand.category], promoUrls: [FIX.promoUrl], enabled: true, priority: 1, nextCrawlAt: new Date(t + 365 * DAY) },
-    update: { name: FIX.brand.name, officialDomain: FIX.brand.domain, officialStoreUrl: SITE, categories: [FIX.brand.category], promoUrls: [FIX.promoUrl], enabled: true, priority: 1, nextCrawlAt: new Date(t + 365 * DAY) },
+    create: { slug: FIX.brand.slug, name: FIX.brand.name, officialDomain: FIX.brand.domain, officialStoreUrl: SITE, categories: [FIX.brand.category], enabled: true, priority: 1, nextCrawlAt: new Date(t + 365 * DAY) },
+    update: { name: FIX.brand.name, officialDomain: FIX.brand.domain, officialStoreUrl: SITE, categories: [FIX.brand.category], enabled: true, priority: 1, nextCrawlAt: new Date(t + 365 * DAY) },
   });
   const recent = new Date(t - 2 * HOUR);
 
@@ -142,9 +116,6 @@ export async function seedDealFixtures(now = new Date()) {
   const frame = await product(brand.id, FIX.broken.product, FIX.broken.url, now, { sku: "SL-PBF-Q", price: 499, listPrice: 649, availability: "InStock" });
   await offer(frame.id, FIX.broken.url, { price: 499, listPrice: 649, observedAt: recent, linkStatus: "BROKEN", availability: "InStock" });
 
-  await coupon(brand.id, { code: FIX.codes.verified, status: "VERIFIED", discount: FIX.codes.verifiedDiscount, expiresAt: new Date(t + 10 * DAY), lastVerifiedAt: new Date(t - HOUR) }, now);
-  await coupon(brand.id, { code: FIX.codes.expired, status: "VERIFIED", discount: "15% off mattresses", expiresAt: new Date(t - DAY), lastVerifiedAt: new Date(t - 2 * DAY) }, now);
-  await coupon(brand.id, { code: FIX.codes.unverified, status: "UNVERIFIED", discount: "10% off pillows", expiresAt: null, lastVerifiedAt: null }, now);
   return { brandId: brand.id };
 }
 
@@ -152,20 +123,17 @@ export async function seedDealFixtures(now = new Date()) {
 async function runCollect(request: APIRequestContext) {
   const res = await request.get("/api/cron/commerce-collect", { headers: CRON });
   expect(res.status(), "commerce-collect cron").toBe(200);
-  const body = (await res.json()) as { results?: Record<string, { staleOffers?: number; coupons?: { expired?: number } }> };
+  const body = (await res.json()) as { results?: Record<string, { staleOffers?: number }> };
   return body.results?.["commerce-collect"] ?? {};
 }
 
-/** Seeds, then lets the engine age the stale offer / expired code, which purges the deals cache. */
+/** Seeds, then lets the engine age the stale offer, which purges the deals cache. */
 export async function seedAndPublish(request: APIRequestContext) {
   await seedDealFixtures();
   const r = await runCollect(request);
   expect(r.staleOffers ?? 0, "the stale offer is aged by commerce-collect (and the deals cache purged)").toBeGreaterThanOrEqual(1);
-  expect(r.coupons?.expired ?? 0, "the expired code is marked EXPIRED by commerce-collect").toBeGreaterThanOrEqual(1);
   const stale = await db().commerceOffer.findFirst({ where: { destinationUrl: FIX.stale.url } });
   expect(stale?.status).toBe("STALE");
-  const expired = await db().commerceCoupon.findFirst({ where: { code: FIX.codes.expired, merchant: FIX.brand.name } });
-  expect(expired?.status).toBe("EXPIRED");
 }
 
 /**
@@ -175,7 +143,6 @@ export async function seedAndPublish(request: APIRequestContext) {
  */
 export async function cleanupDealFixtures(request: APIRequestContext) {
   const brand = await db().commerceBrand.findUnique({ where: { slug: FIX.brand.slug } });
-  await db().commerceCoupon.deleteMany({ where: { OR: [{ merchant: FIX.brand.name, sourceUrl: FIX.promoUrl }, ...(brand ? [{ brandId: brand.id }] : [])] } });
   await db().commerceProduct.deleteMany({ where: { OR: [{ canonicalUrl: { startsWith: SITE } }, ...(brand ? [{ brandId: brand.id }] : [])] } });
   if (brand) await db().commerceBrand.delete({ where: { id: brand.id } });
 
@@ -185,5 +152,4 @@ export async function cleanupDealFixtures(request: APIRequestContext) {
   await db().commerceProduct.deleteMany({ where: { canonicalUrl: FIX.sentinel.url } });
   expect(r.staleOffers ?? 0, "cache purge after cleanup").toBeGreaterThanOrEqual(1);
   expect(await db().commerceOffer.count({ where: { destinationUrl: { startsWith: SITE } } })).toBe(0);
-  expect(await db().commerceCoupon.count({ where: { merchant: FIX.brand.name } })).toBe(0);
 }

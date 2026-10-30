@@ -43,6 +43,26 @@ export const config = {
     imagesLicensed: () => bool("CONTENT_API_IMAGES_LICENSED", false),
   },
 
+  /**
+   * Price search (lib/price-search/): the owner's own price engine, queried live when a visitor
+   * searches. Server-side only. Not configured = the site simply shows no price results.
+   * The engine is called with the query in `queryParam` (GET) or as JSON { [queryParam]: q, limit } (POST).
+   */
+  priceSearch: {
+    url: () => str("PRICE_SEARCH_API_URL"),
+    key: () => str("PRICE_SEARCH_API_KEY"),
+    authHeader: () => str("PRICE_SEARCH_API_AUTH_HEADER") ?? "Authorization",
+    /** "Bearer" (default), or "" to send the key as the bare header value (e.g. x-api-key). */
+    authScheme: () => (process.env.PRICE_SEARCH_API_AUTH_SCHEME !== undefined ? process.env.PRICE_SEARCH_API_AUTH_SCHEME.trim() : "Bearer"),
+    method: () => (str("PRICE_SEARCH_API_METHOD")?.toUpperCase() === "POST" ? ("POST" as const) : ("GET" as const)),
+    queryParam: () => str("PRICE_SEARCH_API_QUERY_PARAM") ?? "q",
+    limitParam: () => str("PRICE_SEARCH_API_LIMIT_PARAM") ?? "limit",
+    timeoutMs: () => num("PRICE_SEARCH_TIMEOUT_MS", 6000, 1000, 20000),
+    maxResults: () => num("PRICE_SEARCH_MAX_RESULTS", 12, 1, 50),
+    /** The same query is answered from the cache for this long (one engine call per distinct query). */
+    cacheSeconds: () => num("PRICE_SEARCH_CACHE_SECONDS", 900, 0, 86_400),
+  },
+
   aiGuides: {
     url: () => str("KEYWORD_TO_BLOG_API_URL"),
     key: () => str("KEYWORD_TO_BLOG_API_KEY"),
@@ -161,37 +181,6 @@ export const config = {
   },
 
   /**
-   * Feedico coupon feed (lib/commerce/feedico.ts): server-side Bearer key only. Weekly sync of every
-   * brand; the Free plan allows 1,000 requests/month and the sync stops at FEEDICO_MONTHLY_REQUEST_BUDGET (600).
-   */
-  feedico: {
-    apiKey: () => str("FEEDICO_API_KEY"),
-    /** Overridable only so tests can point at a local stub. */
-    baseUrl: () => (str("FEEDICO_API_BASE_URL") ?? "https://api.feedico.io").replace(/\/+$/, ""),
-    monthlyRequestBudget: () => num("FEEDICO_MONTHLY_REQUEST_BUDGET", 600, 1, 1_000_000),
-    /** A brand fetched successfully within this many hours is not fetched again (a re-run of the weekly sync is a no-op). */
-    minRefetchHours: () => num("FEEDICO_MIN_REFETCH_HOURS", 12, 1, 144),
-    brandsPerRun: () => num("FEEDICO_BRANDS_PER_RUN", 200, 1, 500),
-    maxPagesPerBrand: () => num("FEEDICO_MAX_PAGES_PER_BRAND", 2, 1, 5),
-    /** Catalogue pages (200 codes each) read per sync, besides one request per registry brand (15 + ~100 ≈ 115/week, inside the Free plan). */
-    maxCatalogPages: () => num("FEEDICO_MAX_CATALOG_PAGES", 15, 1, 250),
-    /** Freshness: a code Feedico has not confirmed (fetchedAt) within this many days is rejected and deactivated. At most 14. */
-    maxFeedAgeDays: () => num("FEEDICO_MAX_FEED_AGE_DAYS", 14, 1, 14),
-  },
-
-  /**
-   * CouponVault (lib/commerce/couponvault.ts): the owner's own coupon-listing site
-   * (couponvault.net), read directly like any other brand page (plain HTTP GET, no API key, no
-   * cost) during the free direct-crawl. Codes it lists for a registry brand are a trusted feed
-   * (tier 5, like Feedico): public while listed within COUPONVAULT_MAX_AGE_DAYS.
-   */
-  couponVault: {
-    /** Overridable only so tests can point at a local stub. */
-    baseUrl: () => (str("COUPONVAULT_BASE_URL") ?? "https://couponvault.net").replace(/\/+$/, ""),
-    maxAgeDays: () => num("COUPONVAULT_MAX_AGE_DAYS", 10, 1, 30),
-  },
-
-  /**
    * Content rewrite (lib/pipeline/rewrite.ts): a server-side Claude API call that rewrites one
    * EXCERPT-rights review's body in original wording (every factual claim preserved, no copied
    * phrasing), so it can be shown in full as Made4Buyers' own content with no third-party
@@ -228,7 +217,7 @@ export function integrationStatus() {
     database: state(Boolean(str("DATABASE_URL"))),
     contentApi: state(Boolean(config.contentApi.url())),
     apify: state(Boolean(config.apify.token())),
-    feedico: state(Boolean(config.feedico.apiKey())),
+    priceSearch: state(Boolean(config.priceSearch.url())),
     aiGuides: state(Boolean(config.aiGuides.url() && config.aiGuides.key())),
     imageProvider: state(Boolean(config.images.enrichmentUrl() || config.images.pexelsKey())),
     imageCdn: state(Boolean(config.images.cdnTemplate())),

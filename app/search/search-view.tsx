@@ -3,12 +3,13 @@ import Link from "next/link";
 import Breadcrumbs from "@/components/breadcrumbs";
 import CategoryIcon from "@/components/category-icon";
 import EmptyState from "@/components/empty-state";
-import { PriceDropGrid, PromoCodeGrid } from "@/components/official-deals";
+import PriceSearchResults from "@/components/price-search-results";
+import { PriceDropGrid } from "@/components/official-deals";
 import { ReviewGrid } from "@/components/review-card";
 import SearchCombobox from "@/components/search-combobox";
 import TrackOnce from "@/components/track-once";
-import { couponMaxAgeDays } from "@/lib/commerce/deal-status";
 import type { SearchKind } from "@/lib/public/queries";
+import { searchPrices } from "@/lib/price-search/client";
 import { searchCommerce, type CommerceSearch } from "@/lib/public/search";
 import { themeStyle } from "@/lib/taxonomy/themes";
 import { cachedCategoryCounts, cachedDidYouMean, cachedSearchGroups, cachedSearchReviews } from "./data";
@@ -19,7 +20,7 @@ import "../deals/deals.css";
  * rewritten there by proxy.ts; per request, with its content results cached per query: ./data.ts).
  */
 
-export const searchMetadata: Metadata = { title: "Search", description: "Search Made4Buyers reviews, guides, products, brands, verified deals and coupons.", robots: { index: false, follow: true }, alternates: { canonical: "/search" } };
+export const searchMetadata: Metadata = { title: "Search", description: "Search Made4Buyers reviews, guides, products, brands, verified deals.", robots: { index: false, follow: true }, alternates: { canonical: "/search" } };
 
 export type TypeValue = SearchKind | "DEALS" | null;
 const TYPES: Array<{ value: TypeValue; label: string }> = [
@@ -27,16 +28,15 @@ const TYPES: Array<{ value: TypeValue; label: string }> = [
   { value: "REVIEW", label: "Reviews" },
   { value: "COMPARISON", label: "Comparisons" },
   { value: "GUIDE", label: "Guides" },
-  { value: "DEALS", label: "Deals & coupons" },
+  { value: "DEALS", label: "Deals" },
 ];
 
-const NO_COMMERCE: CommerceSearch = { drops: [], dropCount: 0, coupons: [], couponCount: 0, brands: [] };
+const NO_COMMERCE: CommerceSearch = { drops: [], dropCount: 0, brands: [] };
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
  * Search: real published content (reviews, comparisons, guides), the products, categories and brands
- * they cover, and the verified commerce data /deals shows (current price drops and the latest
- * verified coupons, matched by product or brand). Grouped, each group with its count; nothing is
+ * they cover, and the verified commerce data /deals shows (current price drops, matched by product or brand). Grouped, each group with its count; nothing is
  * listed that the database does not hold.
  */
 /** The content type filter (`?type=`) as the page reads it. */
@@ -47,12 +47,15 @@ export function searchType(raw: string | undefined): TypeValue {
 /** Search results for a trimmed query (at most 100 characters; empty = the search landing view). */
 export async function SearchView({ q, type }: { q: string; type: TypeValue }) {
   const contentType = type === "DEALS" ? null : type;
-  const [results, groups, categories, commerce] = await Promise.all([
+  const commerceWanted = q.length >= 2 && (type === null || type === "DEALS");
+  const [results, groups, categories, commerce, priced] = await Promise.all([
     q && type !== "DEALS" ? cachedSearchReviews(q, contentType) : Promise.resolve([]),
     q.length >= 2 ? cachedSearchGroups(q) : Promise.resolve(null),
     cachedCategoryCounts(),
-    q.length >= 2 && (type === null || type === "DEALS") ? searchCommerce(q).catch(() => NO_COMMERCE) : Promise.resolve(NO_COMMERCE),
+    commerceWanted ? searchCommerce(q).catch(() => NO_COMMERCE) : Promise.resolve(NO_COMMERCE),
+    commerceWanted ? searchPrices(q) : Promise.resolve(null),
   ]);
+  const priceHits = priced?.hits ?? [];
   const reviews = results.filter((r) => r.kind === "REVIEW");
   const comparisons = results.filter((r) => r.kind === "COMPARISON");
   const guides = results.filter((r) => r.kind === "AI_GUIDE" || r.kind === "BUYING_GUIDE");
@@ -63,11 +66,11 @@ export async function SearchView({ q, type }: { q: string; type: TypeValue }) {
   for (const b of type === "DEALS" ? [] : (groups?.brands ?? [])) brandHits.push({ key: `r:${b.href}`, name: b.name, href: b.href, detail: plural(b.count, "article", "articles") });
   for (const b of commerce.brands) {
     if (brandHits.some((x) => x.name.toLowerCase() === b.name.toLowerCase() && x.href.startsWith("/deals"))) continue;
-    const parts = [b.drops ? plural(b.drops, "price drop", "price drops") : null, b.coupons ? plural(b.coupons, "coupon", "coupons") : null, b.prices ? plural(b.prices, "current price", "current prices") : null].filter(Boolean);
+    const parts = [b.drops ? plural(b.drops, "price drop", "price drops") : null, b.prices ? plural(b.prices, "current price", "current prices") : null].filter(Boolean);
     brandHits.push({ key: `c:${b.slug}`, name: `${b.name} deals`, href: b.href, detail: parts.join(", ") });
   }
-  const nothing = !results.length && !products.length && !commerce.dropCount && !commerce.couponCount && !brandHits.length && !categoryHits.length;
-  const suggestion = q && !results.length && !products.length && !commerce.dropCount && !commerce.couponCount ? await cachedDidYouMean(q) : null;
+  const nothing = !results.length && !products.length && !commerce.dropCount && !priceHits.length && !brandHits.length && !categoryHits.length;
+  const suggestion = q && !results.length && !products.length && !commerce.dropCount && !priceHits.length ? await cachedDidYouMean(q) : null;
   const typeHref = (t: TypeValue) => `/search?${new URLSearchParams({ q, ...(t ? { type: t.toLowerCase() } : {}) })}`;
   const withReviews = categories.filter((c) => c.count > 0);
   const jump = [
@@ -75,8 +78,8 @@ export async function SearchView({ q, type }: { q: string; type: TypeValue }) {
     { id: "r-title", label: "Reviews", count: reviews.length },
     { id: "c-title", label: "Comparisons", count: comparisons.length },
     { id: "g-title", label: "Guides", count: guides.length },
+    { id: "p-title", label: "Prices", count: priceHits.length },
     { id: "d-title", label: "Deals", count: commerce.dropCount },
-    { id: "k-title", label: "Coupons", count: commerce.couponCount },
     { id: "brands-title", label: "Brands", count: brandHits.length },
     { id: "cats-title", label: "Categories", count: categoryHits.length },
   ].filter((g) => g.count > 0);
@@ -180,6 +183,15 @@ export async function SearchView({ q, type }: { q: string; type: TypeValue }) {
               <ReviewGrid reviews={guides} />
             </section>
           )}
+          {priceHits.length > 0 && (
+            <section aria-labelledby="p-title" style={{ marginBottom: 36 }}>
+              <h2 id="p-title">
+                Prices <span className="muted">({priceHits.length})</span>
+              </h2>
+              <p className="small muted">Prices for “{q}” from sellers’ pages. Confirm the final price at the seller.</p>
+              <PriceSearchResults hits={priceHits} />
+            </section>
+          )}
           {commerce.dropCount > 0 && (
             <section aria-labelledby="d-title" style={{ marginBottom: 36 }}>
               <h2 id="d-title">
@@ -191,15 +203,6 @@ export async function SearchView({ q, type }: { q: string; type: TypeValue }) {
                   <Link href="/deals">All verified deals</Link>
                 </p>
               )}
-            </section>
-          )}
-          {commerce.couponCount > 0 && (
-            <section aria-labelledby="k-title" style={{ marginBottom: 36 }}>
-              <h2 id="k-title">
-                Latest verified coupons <span className="muted">({commerce.couponCount})</span>
-              </h2>
-              <p className="small muted">Published on the brand’s own site and verified there within the last {couponMaxAgeDays()} days.</p>
-              <PromoCodeGrid codes={commerce.coupons} />
             </section>
           )}
           {brandHits.length > 0 && (

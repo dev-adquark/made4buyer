@@ -22,19 +22,18 @@ import { withEnv } from "../support/env";
 const { default: DealsPage, generateMetadata } = await import("@/app/deals/page");
 
 /**
- * /deals markup, prerendered like tests/integration/public-integrity.test.ts: the three sections
- * ("Verified price drops", "Latest coupons", "Recently verified") with their jump links and
+ * /deals markup, prerendered like tests/integration/public-integrity.test.ts: the two sections
+ * ("Verified price drops", "Recently verified") with their jump links and
  * counts, the filter form and the data-* attributes it filters on, and each card's content — and
- * nothing that is not public (an 8-day-old code, a stale or broken offer).
+ * nothing that is not public (a stale or broken offer).
  */
 
 const HOUR = 3_600_000;
-const DAY = 24 * HOUR;
 let restore: () => void;
 
 beforeAll(async () => {
   await seedTaxonomy();
-  restore = withEnv({ COMMERCE_COUPON_MAX_AGE_DAYS: undefined, PRODUCT_PRICE_MAX_AGE_HOURS: undefined, AFFILIATE_PROVIDER: undefined, SITE_URL: "https://www.made4buyers.com" });
+  restore = withEnv({ PRODUCT_PRICE_MAX_AGE_HOURS: undefined, AFFILIATE_PROVIDER: undefined, SITE_URL: "https://www.made4buyers.com" });
 });
 afterAll(() => restore());
 beforeEach(() => resetDb());
@@ -78,10 +77,7 @@ async function product(brandId: string, slug: string, name: string, sku: string,
 const offer = (productId: string, url: string, over: Record<string, unknown>) =>
   db.commerceOffer.create({ data: { productId, seller: "Framework", sellerType: "MANUFACTURER", destinationUrl: url, price: 999, currency: "USD", availability: "InStock", observedAt: new Date(Date.now() - HOUR), linkStatus: "OK", linkCheckedAt: new Date(Date.now() - HOUR), ...over } });
 
-const coupon = (brandId: string, over: Record<string, unknown>) =>
-  db.commerceCoupon.create({ data: { brandId, merchant: "Framework", code: "SAVE10", discount: "10% off laptops", sourceUrl: `${SITE}/promotions`, status: "VERIFIED", observedAt: new Date(), lastVerifiedAt: new Date(Date.now() - HOUR), ...over } });
-
-/** One price drop, one current price (no stated previous price), one public code — and the rows that must stay hidden. */
+/** One price drop, one current price (no stated previous price) — and the rows that must stay hidden. */
 async function seedAll() {
   const brand = await seedBrand();
   const drop = await product(brand.id, "laptop12", "Framework Laptop 12", "FRA-L12", { price: 799, listPrice: 999 });
@@ -92,13 +88,11 @@ async function seedAll() {
   await offer(stale.id, stale.canonicalUrl, { price: 1099, listPrice: 1299, observedAt: new Date(Date.now() - 72 * HOUR) });
   const broken = await product(brand.id, "laptop13", "Framework Laptop 13", "FRA-L13", { price: 899, listPrice: 1049 });
   await offer(broken.id, broken.canonicalUrl, { price: 899, listPrice: 1049, linkStatus: "BROKEN" });
-  await coupon(brand.id, { code: "SAVE10", discount: "10% off laptops", eligibility: "New customers only", expiresAt: new Date(Date.now() + 10 * DAY) });
-  await coupon(brand.id, { code: "OLDCODE8", discount: "30% off everything", sourceUrl: `${SITE}/old-promo`, lastVerifiedAt: new Date(Date.now() - 8 * DAY), observedAt: new Date(Date.now() - 8 * DAY) });
   return { brand };
 }
 
-describe("/deals: three sections and the filters", () => {
-  it("renders Verified price drops, Latest coupons and Recently verified, each with its item", async () => {
+describe("/deals: two sections and the filters", () => {
+  it("renders Verified price drops and Recently verified, each with its item", async () => {
     await seedAll();
     const markup = await html(DealsPage());
     const text = visibleText(markup);
@@ -106,17 +100,12 @@ describe("/deals: three sections and the filters", () => {
     // Section headings (each section is labelled by its heading) and the jump links with counts.
     expect(markup).toMatch(/<section id="drops"[^>]*aria-labelledby="drops-title"/);
     expect(markup).toMatch(/<h2 id="drops-title"[^>]*>Verified price drops<\/h2>/);
-    expect(markup).toMatch(/<section id="coupons"[^>]*aria-labelledby="codes-title"/);
-    expect(markup).toMatch(/<h2 id="codes-title"[^>]*>Latest coupons<\/h2>/);
     expect(markup).toMatch(/<section id="recent"[^>]*aria-labelledby="prices-title"/);
     expect(markup).toMatch(/<h2 id="prices-title"[^>]*>Recently verified<\/h2>/);
     expect(text).toContain("Price drops (1)");
-    expect(text).toContain("Coupons (1)");
     expect(text).toContain("Recently verified (1)");
     expect(markup).toContain('href="#drops"');
-    expect(markup).toContain('href="#coupons"');
     expect(markup).toContain('href="#recent"');
-    expect(text).toContain("verified there within the last 7 days (marked Verified)");
 
     // Price drop: stated prices, the saving worked out from them, View deal straight to the page.
     const drops = visibleText(section(markup, "drops"));
@@ -128,20 +117,6 @@ describe("/deals: three sections and the filters", () => {
     expect(section(markup, "drops")).toContain(`href="${SITE}/products/laptop12"`);
     expect(drops).not.toContain("Framework Laptop 16");
 
-    // Coupon: brand, offer as stated, the code with Copy code, Verified <relative>, terms and expiry (stated), View offer.
-    const codesHtml = section(markup, "coupons");
-    const codes = visibleText(codesHtml);
-    expect(codes).toContain("Framework");
-    expect(codes).toContain("10% off laptops");
-    expect(codesHtml).toMatch(/<code id="code-[^"]+">SAVE10<\/code>/);
-    expect(codes).toContain("Copy code");
-    expect(codes).toMatch(/✓ Verified 1 hour ago/);
-    expect(codes).toContain("Terms New customers only");
-    expect(codes).toMatch(/Expires [A-Z][a-z]{2} \d{1,2}, \d{4} \(as stated\)/);
-    expect(codes).toContain("View offer");
-    expect(codesHtml).toContain(`href="${SITE}/promotions"`);
-    expect(codesHtml).toMatch(/rel="nofollow noopener"/);
-
     // Recently verified: a current price, never presented as a saving.
     const recent = visibleText(section(markup, "recent"));
     expect(recent).toContain("Framework Laptop 16");
@@ -150,8 +125,8 @@ describe("/deals: three sections and the filters", () => {
     expect(recent).not.toContain("You save");
     expect(recent).toContain("View price");
 
-    // Hidden: the 8-day-old code, the stale and the broken offers; no placeholder tokens; no empty state.
-    for (const hidden of ["OLDCODE8", "30% off everything", "Framework Desktop", "Framework Laptop 13"]) expect(text).not.toContain(hidden);
+    // Hidden: the stale and the broken offers; no placeholder tokens; no empty state.
+    for (const hidden of ["Framework Desktop", "Framework Laptop 13"]) expect(text).not.toContain(hidden);
     expect(text.match(FORBIDDEN_PUBLIC_TOKENS)?.[0]).toBeUndefined();
     expect(text).not.toContain(NO_VERIFIED_OFFER);
 
@@ -177,10 +152,10 @@ describe("/deals: three sections and the filters", () => {
     expect(markup).toMatch(/<input id="deal-min"[^>]*type="number"/);
     expect(markup).toMatch(/<input id="deal-max"[^>]*type="number"/);
     expect(markup).toContain("<legend>Price (USD)</legend>");
-    // Options from the data, with counts: all three items are Framework laptops on frame.work.
-    expect(markup).toContain('<option value="laptops">Laptops (3)</option>');
-    expect(markup).toContain('<option value="framework">Framework (3)</option>');
-    expect(markup).toContain('<option value="frame.work">Framework (official) (3)</option>');
+    // Options from the data, with counts: both items are Framework laptops on frame.work.
+    expect(markup).toContain('<option value="laptops">Laptops (2)</option>');
+    expect(markup).toContain('<option value="framework">Framework (2)</option>');
+    expect(markup).toContain('<option value="frame.work">Framework (official) (2)</option>');
     expect(markup).toMatch(/role="status"[^>]*aria-live="polite"/);
 
     // Filter attributes on each item.
@@ -193,35 +168,19 @@ describe("/deals: three sections and the filters", () => {
     expect(item("drops")).toContain('data-saving="200"');
     expect(item("drops")).toContain('data-price="799"');
     expect(item("drops")).toMatch(/data-checked="\d{13}"/);
-    expect(item("coupons")).toContain('data-saving-pct="10"');
-    expect(item("coupons")).toContain('data-price=""');
     expect(item("recent")).toContain('data-price="1399"');
     expect(item("recent")).toContain('data-saving-pct=""');
     // Each section has its (hidden) "nothing matches these filters" note for the client filter.
-    expect(markup.match(/data-deal-empty=""[^>]*hidden/g)?.length).toBe(3);
+    expect(markup.match(/data-deal-empty=""[^>]*hidden/g)?.length).toBe(2);
   });
 
-  it("only a public code: the coupon section lists it; price drops say none; still indexable", async () => {
+  it("only a stale price: the empty state, no sections, no filters, noindex", async () => {
     const brand = await seedBrand();
-    await coupon(brand.id, {});
-    const markup = await html(DealsPage());
-    const text = visibleText(markup);
-    expect(text).toContain("Coupons (1)");
-    expect(text).toContain("Price drops (0)");
-    expect(text).toContain("No verified price drop right now.");
-    expect(text).toContain("No other recently checked price right now.");
-    expect(visibleText(section(markup, "coupons"))).toContain("SAVE10");
-    expect((await generateMetadata()).robots).toBeUndefined();
-  });
-
-  it("only an 8-day-old code: the empty state, no sections, no filters, noindex", async () => {
-    const brand = await seedBrand();
-    await coupon(brand.id, { lastVerifiedAt: new Date(Date.now() - 8 * DAY), observedAt: new Date(Date.now() - 8 * DAY) });
+    const stale = await product(brand.id, "desktop", "Framework Desktop", "FRA-DT", { price: 1099, listPrice: 1299 });
+    await offer(stale.id, stale.canonicalUrl, { price: 1099, listPrice: 1299, observedAt: new Date(Date.now() - 72 * HOUR) });
     const markup = await html(DealsPage());
     const text = visibleText(markup);
     expect(text).toContain(NO_VERIFIED_OFFER);
-    expect(text).not.toContain("SAVE10");
-    expect(markup).not.toContain('id="coupons"');
     expect(markup).not.toContain('id="drops"');
     expect(markup).not.toContain("Filter and sort deals");
     expect((await generateMetadata()).robots).toEqual({ index: false, follow: true });

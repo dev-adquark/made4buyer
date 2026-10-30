@@ -22,7 +22,6 @@ export const ADMIN_PAGES: Array<{ path: string; heading: RegExp; widget?: string
   { path: "/admin/commerce/sources", heading: /^Commerce sources$/ },
   { path: "/admin/commerce/products", heading: /^Commerce products$/ },
   { path: "/admin/commerce/deals", heading: /^Commerce deals$/ },
-  { path: "/admin/commerce/coupons", heading: /^Commerce coupons$/ },
   { path: "/admin/commerce/runs", heading: /^Commerce runs$/ },
   { path: "/admin/sources", heading: /^Review sources$/ },
   { path: "/admin/products", heading: /^Product data$/ },

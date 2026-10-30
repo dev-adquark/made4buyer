@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { DEALS_REVALIDATE_SECONDS, officialDeals, type PriceDrop, type PromoCode } from "@/lib/public/deals";
+import { DEALS_REVALIDATE_SECONDS, officialDeals, type PriceDrop } from "@/lib/public/deals";
 import { memoryRateLimit } from "@/lib/security/rate-limit";
 import { clientIp } from "@/lib/security/request";
 
@@ -39,28 +39,9 @@ const publicDrop = (d: PriceDrop) => ({
   image: d.image ? { src: d.image.src, alt: d.image.alt, kind: d.image.kind, exact: d.image.exact, caption: d.image.caption, attribution: d.image.attribution, attributionUrl: d.image.attributionUrl } : null,
 });
 
-const publicCode = (c: PromoCode) => ({
-  brandName: c.brandName,
-  brandSlug: c.brandSlug,
-  categories: c.categories,
-  code: c.code,
-  discount: c.discount,
-  eligibility: c.eligibility,
-  restrictions: c.restrictions,
-  expiresAt: c.expiresAt,
-  lastVerifiedAt: c.lastVerifiedAt,
-  sourceUrl: c.sourceUrl,
-  useUrl: c.useUrl,
-  source: c.source,
-  verifiedVia: c.verifiedVia,
-  viaFeed: Boolean(c.viaFeed),
-  checkedAt: c.checkedAt ?? c.lastVerifiedAt,
-});
-
 /**
- * GET /api/commerce/deals — public, read-only: the ACTIVE price drops and the public promo codes /deals
- * shows (officialDeals(): the same cached data, the same 48 h price window and the same coupon rule,
- * publicCoupons() with its 7-day verification window). Rate-limited per IP.
+ * GET /api/commerce/deals — public, read-only: the ACTIVE price drops /deals
+ * shows (officialDeals(): the same cached data and the same 48 h price window). Rate-limited per IP.
  */
 export async function GET(req: Request) {
   if (!memoryRateLimit(`commerce-deals:${clientIp(req) ?? "unknown"}`, LIMIT_PER_MINUTE, 60_000)) {
@@ -68,7 +49,7 @@ export async function GET(req: Request) {
   }
   const deals = await officialDeals();
   return NextResponse.json(
-    { checkedAt: deals.checkedAt, priceDrops: deals.drops.map(publicDrop), promoCodes: deals.codes.map(publicCode) },
+    { checkedAt: deals.checkedAt, priceDrops: deals.drops.map(publicDrop) },
     { headers: { "Cache-Control": `public, s-maxage=${DEALS_REVALIDATE_SECONDS}, stale-while-revalidate=60` } },
   );
 }

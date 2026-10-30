@@ -65,7 +65,6 @@ export function AddBrandForm({ returnTo }: { returnTo: string }) {
       </div>
       <UrlList id="add-deal" name="dealUrls" label="Deal URLs (official sale / deals pages)" hint="Listing pages of discounted products." placeholder="https://www.example.com/sale" max={BRAND_LIMITS.urlListItems} />
       <UrlList id="add-product" name="productUrls" label="Product URLs" hint="Single official product pages crawled every run." placeholder="https://www.example.com/products/widget" max={BRAND_LIMITS.urlListItems} />
-      <UrlList id="add-promo" name="promoUrls" label="Promotions pages (coupon codes)" hint="First-party offers pages only." placeholder="https://www.example.com/offers" max={BRAND_LIMITS.listItems} />
       <UrlList id="add-disc" name="discoveryUrls" label="Discovery URLs (sitemaps or listing pages)" hint="Empty: the Sitemap lines in the brand’s robots.txt are used." placeholder="https://www.example.com/sitemap.xml" max={BRAND_LIMITS.listItems} />
       <div className="btnrow">
         <button className="btn primary" type="submit">
@@ -163,7 +162,6 @@ export function BrandForm({ brand, returnTo }: { brand: CommerceBrand; returnTo:
       </div>
       <UrlList id={`${p}-deal`} name="dealUrls" label="Deal URLs (official sale / deals pages)" hint="Listing pages of discounted products, crawled one link deep." value={brand.dealUrls} placeholder="https://www.example.com/sale" max={BRAND_LIMITS.urlListItems} />
       <UrlList id={`${p}-product`} name="productUrls" label="Product URLs" hint="Single official product pages crawled every run (besides discovery)." value={brand.productUrls} placeholder="https://www.example.com/products/widget" max={BRAND_LIMITS.urlListItems} />
-      <UrlList id={`${p}-promo`} name="promoUrls" label="Official promotions pages (coupon codes)" hint="First-party offers pages only." value={brand.promoUrls} placeholder="https://www.example.com/offers" max={BRAND_LIMITS.listItems} />
       <UrlList id={`${p}-disc`} name="discoveryUrls" label="Discovery URLs (sitemaps or listing pages)" hint="Empty: the Sitemap lines in the brand’s robots.txt are used. Paths are never guessed." value={brand.discoveryUrls} placeholder="https://www.example.com/sitemap.xml" max={BRAND_LIMITS.listItems} />
       <div className="field">
         <label htmlFor={`${p}-pat`}>Product URL patterns, one per line</label>

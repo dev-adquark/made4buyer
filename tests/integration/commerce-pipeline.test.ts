@@ -238,7 +238,7 @@ describe("commerce product runs", () => {
     expect(b2.nextCrawlAt!.getTime() - now.getTime()).toBe(4 * 3_600_000);
     // Admin "Retry failed" marks failed runs RETRY_QUEUED: never polled, never blocking a new run.
     await db.commerceRun.updateMany({ where: { status: { in: ["FAILED", "TIMED-OUT"] } }, data: { status: "RETRY_QUEUED" } });
-    // Coupon runs belong to the coupon collector and are never touched here.
+    // Legacy COUPON-purpose runs (old rows) are never touched or polled here.
     await db.commerceRun.create({ data: { purpose: "COUPON", brandId: brand.id, actorId: "moJRLRc85AitArpNN", apifyRunId: "coupon-run-1", trigger: "test", status: "RUNNING" } });
     expect(await collectCommerceRuns("test", now)).toMatchObject({ checked: 0 });
     expect(await db.commerceRun.findUniqueOrThrow({ where: { apifyRunId: "coupon-run-1" } })).toMatchObject({ status: "RUNNING" });

@@ -90,7 +90,7 @@ export default async function CommercePage({ searchParams }: { searchParams: Sea
   const qs = new URLSearchParams({ ...(status ? { status } : {}), ...(purpose ? { purpose } : {}) }).toString();
   const base = `/admin/commerce${qs ? `?${qs}` : ""}`;
   const returnTo = base;
-  const { budget, runs: runStats, products, offers, coupons, dealStatus } = m;
+  const { budget, runs: runStats, products, offers, dealStatus } = m;
 
   return (
     <>
@@ -107,7 +107,7 @@ export default async function CommercePage({ searchParams }: { searchParams: Sea
           Engine state <Badge value={engineOn ? "RUNNING" : "PAUSED"} tone={engineOn ? "ok" : "warn"} />
           {budget.exhausted && <> <Badge value="BUDGET REACHED" tone="error" /></>}
         </h2>
-        {!engineOn && <p className="notice warn">The commerce engine is paused: scheduled discovery, collection and coupon checks will not act until it is resumed. Manual “Run now” still runs.</p>}
+        {!engineOn && <p className="notice warn">The commerce engine is paused: scheduled discovery and collection will not act until it is resumed. Manual “Run now” still runs.</p>}
         {budget.pausedUntil && (
           <p className="notice error" role="alert">
             Paused: budget reached until {day(budget.pausedUntil)} (00:00 UTC). {money(budget.usedUsd)} of the {money(budget.budgetUsd)} monthly Apify budget (COMMERCE_MONTHLY_BUDGET_USD) has been used since {day(m.monthStart)}; new Apify runs are refused until the next UTC month.
@@ -208,8 +208,7 @@ export default async function CommercePage({ searchParams }: { searchParams: Sea
         <Stat label="Rejected offers" value={offers.priceRejectedThisMonth + offers.hiddenLink} note={`${offers.priceRejectedThisMonth} prices rejected this month · ${offers.hiddenLink} hidden (bad link)`} />
         <Stat label="Stale offers" value={offers.stale} note="STALE, or FRESH past the price window" />
         <Stat label="Duplicate offers" value={offers.duplicateGroups} note={<Link href="/admin/data-audit">duplicate groups (data audit)</Link>} />
-        <Stat label="Conflicting data" value={m.conflicts.total} note={`${m.conflicts.coupons} coupons · ${m.conflicts.factFields} products with conflicting facts`} />
-        <Stat label="Coupons discovered" value={coupons.total} note={<>{coupons.verifiedActive} verified &amp; active · {coupons.publicCodes} on /deals · <Link href="/admin/commerce/coupons">Coupons</Link></>} />
+        <Stat label="Conflicting data" value={m.conflicts.total} note={`${m.conflicts.factFields} products with conflicting facts`} />
         <Stat label="Price-drop deals live" value={m.deals.priceDrops} note={m.deals.checkedAt ? `on /deals · newest ${when(m.deals.checkedAt)}` : "on /deals"} />
       </div>
       <p className="small muted">
@@ -221,7 +220,6 @@ export default async function CommercePage({ searchParams }: { searchParams: Sea
       <div className="stats" aria-labelledby="deal-status-h">
         <Stat label="Offers classified" value={dealStatus.offers.total} note={dealStatus.offers.truncated ? `newest ${dealStatus.sampleLimit} of ${dealStatus.offers.stored}` : "every stored offer"} />
         <Stat label="Active price drops" value={dealStatus.offers.byStatus.ACTIVE} note={`${dealStatus.publicPriceDrops} on /deals`} />
-        <Stat label="Active promo codes" value={dealStatus.coupons.byStatus.ACTIVE} note={`${dealStatus.publicPromoCodes} on /deals · ${dealStatus.coupons.total} classified`} />
         <Stat label="Broken links" value={dealStatus.brokenLinks} note="offers hidden: BROKEN / OFF_SITE / UNREACHABLE" />
       </div>
       <div className="table-wrap">
@@ -232,8 +230,6 @@ export default async function CommercePage({ searchParams }: { searchParams: Sea
               <th scope="col">Meaning</th>
               <th scope="col" className="num">Offers</th>
               <th scope="col">Top offer reasons</th>
-              <th scope="col" className="num">Coupons</th>
-              <th scope="col">Top coupon reasons</th>
             </tr>
           </thead>
           <tbody>
@@ -250,12 +246,6 @@ export default async function CommercePage({ searchParams }: { searchParams: Sea
                 </td>
                 <td data-label="Top offer reasons" className="small">
                   {dealStatus.offers.topReasons[st].length ? dealStatus.offers.topReasons[st].map((r) => `${DEAL_REASON_LABEL[r.code]} (${r.count})`).join(" · ") : "—"}
-                </td>
-                <td data-label="Coupons" className="num">
-                  {dealStatus.coupons.byStatus[st]}
-                </td>
-                <td data-label="Top coupon reasons" className="small">
-                  {dealStatus.coupons.topReasons[st].length ? dealStatus.coupons.topReasons[st].map((r) => `${DEAL_REASON_LABEL[r.code]} (${r.count})`).join(" · ") : "—"}
                 </td>
               </tr>
             ))}

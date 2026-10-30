@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Badge, Pager, safeHref, when } from "@/components/admin-ui";
 import Flash from "@/components/flash";
 import { param, requireAdminPage, type SearchParams } from "@/lib/admin/guard";
-import { couponStatusCounts, isDealReason, isDealStatus, listDeals, NOT_CLASSIFIED_LABEL, pageCount, parsePaging, persistedDealStatusCounts, UNCLASSIFIED } from "@/lib/commerce/admin-queries";
+import { isDealReason, isDealStatus, listDeals, NOT_CLASSIFIED_LABEL, pageCount, parsePaging, persistedDealStatusCounts, UNCLASSIFIED } from "@/lib/commerce/admin-queries";
 import { DEAL_REASON_LABEL, DEAL_STATUSES, type DealReasonCode } from "@/lib/commerce/deal-status";
 import { db } from "@/lib/db";
 
@@ -16,7 +16,6 @@ type Tone = "ok" | "warn" | "error" | "info" | "neutral";
 const DEAL_TONE: Record<string, Tone> = { ACTIVE: "ok", VERIFIED: "info", EXPIRED: "neutral", BROKEN: "error", CONFLICTING: "warn", UNVERIFIED: "warn", INVALID: "error" };
 const LINK_TONE: Record<string, Tone> = { OK: "ok", REDIRECTED_SAME_SITE: "ok", UNCHECKED: "neutral", BROKEN: "error", OFF_SITE: "error", UNREACHABLE: "error", BLOCKED: "warn" };
 const OFFICIAL_TONE: Record<string, Tone> = { VERIFIED: "ok", MISMATCH: "error", NOT_FOUND: "warn", UNVERIFIED: "warn" };
-const COUPON_TONE: Record<string, Tone> = { VERIFIED: "ok", UNVERIFIED: "warn", UNKNOWN: "neutral", CONFLICTING: "warn", EXPIRED: "neutral", INVALID: "error" };
 const EVENT_TONE = (r: string): Tone => (/^(OK|VERIFIED|ACTIVE|MATCH(ED)?|SAME|REDIRECTED_SAME_SITE)$/.test(r) ? "ok" : /BROKEN|INVALID|MISMATCH|OFF_SITE|UNREACHABLE|FAIL/.test(r) ? "error" : "neutral");
 const money = (v: number | null, currency: string | null) => (v == null ? "—" : `${currency ?? ""} ${v.toFixed(2)}`.trim());
 
@@ -35,11 +34,10 @@ export default async function CommerceDealsPage({ searchParams }: { searchParams
   const reason = isDealReason(reasonParam) ? reasonParam : undefined;
   const paging = parsePaging((k) => (k === "limit" ? String(PAGE_SIZE) : param(sp, k)), PAGE_SIZE);
 
-  const [counts, brands, deals, coupons] = await Promise.all([
+  const [counts, brands, deals] = await Promise.all([
     persistedDealStatusCounts(brandId ? { product: { brandId } } : {}),
     db.commerceBrand.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
     listDeals({ status, brandId, reason }, paging),
-    couponStatusCounts(),
   ]);
   const totalOffers = Object.values(counts).reduce((a, b) => a + b, 0);
   const pages = pageCount(deals.total, PAGE_SIZE);
@@ -53,7 +51,6 @@ export default async function CommerceDealsPage({ searchParams }: { searchParams
     ...DEAL_STATUSES.map((s) => ({ key: s, label: s, count: counts[s] ?? 0 })),
     { key: UNCLASSIFIED, label: NOT_CLASSIFIED_LABEL, count: counts[UNCLASSIFIED] ?? 0 },
   ];
-  const couponTotal = coupons.reduce((a, c) => a + c.count, 0);
 
   return (
     <>
@@ -221,20 +218,6 @@ export default async function CommerceDealsPage({ searchParams }: { searchParams
         </table>
       </div>
       <Pager page={Math.min(paging.page, pages)} pages={pages} base={keep({})} />
-
-      <h2 id="cd-coupons-h">Promo codes by status</h2>
-      <p className="small muted">Coupon status as stored ({couponTotal} code{couponTotal === 1 ? "" : "s"}). Codes are reviewed and managed in Coupons.</p>
-      {coupons.length ? (
-        <div className="btnrow">
-          {coupons.map((c) => (
-            <Link key={c.status} className="btn small" href={`/admin/commerce/coupons?status=${encodeURIComponent(c.status)}`}>
-              <Badge value={c.status} tone={COUPON_TONE[c.status] ?? "neutral"} /> {c.count}
-            </Link>
-          ))}
-        </div>
-      ) : (
-        <p className="small muted">No promo codes stored yet.</p>
-      )}
     </>
   );
 }

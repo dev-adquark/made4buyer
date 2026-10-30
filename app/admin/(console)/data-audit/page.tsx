@@ -23,7 +23,7 @@ export default async function DataAuditPage({ searchParams }: { searchParams: Se
       <h1>Data audit</h1>
       <Flash ok={param(sp, "ok")} error={param(sp, "error")} />
       <p className="muted">
-        Scans published content and commerce data for unverified, stale, conflicting, duplicate, broken and unsourced items. Read-only except two safe, audited status corrections: FRESH offers past the price max age become STALE, and VERIFIED coupons past their stated expiry become EXPIRED. Nothing is deleted, no article is rewritten and no value is filled in. Runs as the <code>data-audit</code> job (see <Link href="/admin/schedules">Schedules</Link>).
+        Scans published content and commerce data for unverified, stale, conflicting, duplicate, broken and unsourced items. Read-only except one safe, audited status correction: FRESH offers past the price max age become STALE. Nothing is deleted, no article is rewritten and no value is filled in. Runs as the <code>data-audit</code> job (see <Link href="/admin/schedules">Schedules</Link>).
       </p>
       <div className="btnrow">
         <ActionForm action="/api/admin/data-audit" fields={{}} label="Run audit now" returnTo="/admin/data-audit" className="btn" />
@@ -40,7 +40,6 @@ export default async function DataAuditPage({ searchParams }: { searchParams: Se
               <Stat key={cat} label={CATEGORY_LABELS[cat]} value={categoryTotal(cat) ?? "—"} />
             ))}
             <Stat label="Offers marked STALE" value={last.fixed.offersMarkedStale} note="safe fix" />
-            <Stat label="Coupons marked EXPIRED" value={last.fixed.couponsMarkedExpired} note="safe fix" />
           </div>
         </>
       ) : (

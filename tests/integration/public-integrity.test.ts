@@ -26,9 +26,9 @@ const { default: DealsPage } = await import("@/app/deals/page");
 
 /**
  * Public display integrity: a published review seeded with every kind of bad commerce data renders
- * exactly one verified offer, no stale price, no broken link, no unverified coupon and none of the
+ * exactly one verified offer, no stale price, no broken link and none of the
  * forbidden placeholder tokens. /deals lists only official, verified, fresh USD price drops with a
- * saving computed from the stated prices, and VERIFIED unexpired codes.
+ * saving computed from the stated prices.
  */
 
 const HOUR = 3_600_000;
@@ -75,12 +75,9 @@ async function seedReview() {
 const offer = (productId: string, over: Record<string, unknown>) =>
   db.commerceOffer.create({ data: { productId, seller: "Framework", sellerType: "MANUFACTURER", destinationUrl: "https://frame.work/products/laptop13", price: 999, currency: "USD", availability: "InStock", observedAt: new Date(Date.now() - HOUR), linkStatus: "OK", ...over } });
 
-const coupon = (brandId: string, over: Record<string, unknown>) =>
-  db.commerceCoupon.create({ data: { brandId, merchant: "Framework", code: "SAVE10", discount: "10% off laptops", sourceUrl: "https://frame.work/promotions", status: "VERIFIED", observedAt: new Date(), lastVerifiedAt: new Date(Date.now() - HOUR), ...over } });
-
 describe("review page display integrity", () => {
-  it("shows one verified offer: no duplicate, stale, broken or unpriced junk, no unverified coupon, no placeholder tokens", async () => {
-    const { review, product, brand } = await seedReview();
+  it("shows one verified offer: no duplicate, stale, broken or unpriced junk, no placeholder tokens", async () => {
+    const { review, product } = await seedReview();
     const good = await offer(product.id, {});
     // Same seller, same amount, same page with tracking parameters and a fragment: a duplicate.
     const dup = await offer(product.id, { destinationUrl: "https://frame.work/products/laptop13?utm_source=newsletter&utm_medium=email&gclid=abc#buy" });
@@ -93,9 +90,6 @@ describe("review page display integrity", () => {
     await offer(product.id, { seller: "B&H", sellerType: "RETAILER", destinationUrl: "https://www.bhphotovideo.com/c/product/fw13", price: null, currency: null, availability: "unknown" });
     // A price without a valid currency is not a price.
     await offer(product.id, { seller: "Adorama", sellerType: "RETAILER", destinationUrl: "https://www.adorama.com/fw13", price: 989, currency: "$" });
-    await coupon(brand.id, { code: "FAKE20", discount: "20% off everything", status: "UNVERIFIED", sourceUrl: "https://frame.work/promo-b" });
-    await coupon(brand.id, { code: "OLD15", status: "EXPIRED", expiresAt: new Date(Date.now() - 86_400_000), sourceUrl: "https://frame.work/promo-c" });
-    await coupon(brand.id, {});
 
     const offers = await freshOffersForReview(review.id);
     const priced = offers.filter((o) => o.price !== null);
@@ -112,9 +106,6 @@ describe("review page display integrity", () => {
     // Word boundaries: record ids (cuids) may contain these digits.
     expect(markup).not.toMatch(/\b(899|949|939|989)\b/);
     expect(markup).not.toMatch(/bestbuy|newegg|microcenter/);
-    expect(text).toContain("SAVE10");
-    expect(text).not.toContain("FAKE20");
-    expect(text).not.toContain("OLD15");
     expect(text).not.toMatch(FORBIDDEN_PUBLIC_TOKENS);
     expect(text).not.toMatch(/\bunknown\b/i);
     expect(markup).not.toMatch(/href="#"|href=""/);
@@ -143,7 +134,7 @@ describe("review page display integrity", () => {
 });
 
 describe("/deals: only official, verified, fresh offers", () => {
-  it("lists only ACTIVE price drops (official, or a confirmed retailer) with the stated saving and ACTIVE codes; nothing else", async () => {
+  it("lists only ACTIVE price drops (official, or a confirmed retailer) with the stated saving; nothing else", async () => {
     const { product, brand } = await seedReview();
     const l13 = "https://frame.work/products/laptop13";
     const linkCheckedAt = new Date(Date.now() - 2 * HOUR);
@@ -180,28 +171,17 @@ describe("/deals: only official, verified, fresh offers", () => {
     await offer(l12.id, { destinationUrl: "https://frame.work/products/laptop12", price: 1019, listPrice: 1179, availability: "OutOfStock" });
     await offer(l12.id, { destinationUrl: "https://frame.work/products/laptop12-sale", price: 1029, listPrice: 1179 });
 
-    await coupon(brand.id, {});
-    await coupon(brand.id, { code: "FAKE20", status: "UNVERIFIED", sourceUrl: "https://frame.work/promo-b" });
-    await coupon(brand.id, { code: "OLD15", status: "EXPIRED", sourceUrl: "https://frame.work/promo-c" });
-    await coupon(brand.id, { code: "GONE5", status: "VERIFIED", expiresAt: new Date(Date.now() - HOUR), sourceUrl: "https://frame.work/promo-d" });
-    await coupon(brand.id, { code: "LATE30", status: "VERIFIED", lastVerifiedAt: new Date(Date.now() - 30 * 86_400_000), sourceUrl: "https://frame.work/promo-e" });
-    const ends = new Date(Date.now() + 10 * 86_400_000);
-    await coupon(brand.id, { code: "FALL25", discount: "$25 off orders over $500", expiresAt: ends, sourceUrl: "https://frame.work/promo-f" });
 
     const deals = await loadOfficialDeals();
     expect(deals.drops.map((d) => d.id)).toEqual([drop.id, retailOk.id]);
     expect(deals.drops[0]).toMatchObject({ official: true, label: "Official Framework store price", price: 799, listPrice: 999, listPriceLabel: "Regular price", saving: 200, savingPercent: 20, currency: "USD", availability: "In stock", verified: "Official site (frame.work)", review: expect.objectContaining({ slug: expect.any(String) }) });
     expect(deals.drops[1]).toMatchObject({ official: false, label: "Best Buy", listPriceLabel: "Was", saving: 150, savingPercent: 15, verified: "Retailer page (bestbuy.com) · product confirmed on the official site" });
-    expect(deals.codes.map((c) => c.code).sort()).toEqual(["FALL25", "SAVE10"]);
-    expect(deals.codes.find((c) => c.code === "SAVE10")).toMatchObject({ brandName: "Framework", discount: "10% off laptops", expiresAt: null, useUrl: "https://frame.work/promotions" });
 
     const markup = await html(DealsPage());
     const text = visibleText(markup);
     expect(text).toContain("Verified price drops");
-    expect(text).toContain("Latest coupons");
     expect(text).toContain("Recently verified");
     expect(text).toContain("Official Framework store price");
-    expect(text).toContain("Framework promo code");
     // Current price, previous price labelled as the page labels it, the floored saving.
     expect(text).toContain("Current price $799.00");
     expect(text).toContain("Regular price $999.00");
@@ -218,19 +198,10 @@ describe("/deals: only official, verified, fresh offers", () => {
     expect(markup.match(/href="https:\/\/frame\.work\/products\/laptop13"/g) ?? []).toHaveLength(1);
     expect(markup).toMatch(/<a class="btn primary small" href="https:\/\/frame\.work\/products\/laptop13" rel="nofollow noopener" target="_blank"[^>]*>View deal/);
     expect(markup).not.toContain("sponsored nofollow");
-    // Coupons: the code, an accessible copy button, the offer as stated, when it was verified, expiry only when stated, View offer → official page.
-    expect(text).toContain("10% off laptops Code SAVE10");
-    expect(text).toContain("$25 off orders over $500 Code FALL25");
-    expect(text).toMatch(/✓ Verified 1 hour ago on official brand site · frame\.work/);
-    expect(text).toContain(`Expires ${ends.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" })} (as stated)`);
-    expect(text.match(/Expires /g) ?? []).toHaveLength(1);
-    expect(markup.match(/<button type="button" class="btn small cc-copy" aria-describedby="code-[^"]+" data-state="idle">Copy code<\/button>/g) ?? []).toHaveLength(2);
-    expect(markup).toContain('role="status" aria-live="polite"');
-    expect(markup).toMatch(/<a class="btn primary small" href="https:\/\/frame\.work\/promotions" rel="nofollow noopener" target="_blank">View offer/);
     // Laptop 16's $1,399 states no previous price, but its page has no product identity: not even a current price.
     expect(text).toContain("No other recently checked price right now.");
     expect(text).not.toContain("1,399");
-    expect(text).not.toMatch(/FAKE20|OLD15|GONE5|LATE30|1,099|1,199|1,149|1,249|1,299|1,019|1,029|1,279|\$879/);
+    expect(text).not.toMatch(/SAVE10|FALL25|1,099|1,199|1,149|1,249|1,299|1,019|1,029|1,279|\$879/);
     expect(text).not.toMatch(FORBIDDEN_PUBLIC_TOKENS);
     const ld = jsonLd(markup).find((x) => (x as { "@type": string })["@type"] === "ItemList") as { itemListElement: Array<{ item: { offers: Record<string, unknown> } }> };
     expect(ld.itemListElement).toHaveLength(2);
@@ -238,9 +209,8 @@ describe("/deals: only official, verified, fresh offers", () => {
   });
 
   it("with nothing verified shows the empty state, never a fake card", async () => {
-    const { product, brand } = await seedReview();
+    const { product } = await seedReview();
     await offer(product.id, { price: 799, listPrice: 999, observedAt: new Date(Date.now() - 72 * HOUR) });
-    await coupon(brand.id, { status: "UNVERIFIED" });
     const markup = await html(DealsPage());
     const text = visibleText(markup);
     expect(text).toContain(NO_VERIFIED_OFFER);

@@ -31,10 +31,6 @@ vi.mock("@/lib/commerce/discovery", async (importOriginal) => ({
 const { runCommerceDirectCrawl, runDealPriceRecheck, runDirectBrandCrawl } = await import("@/lib/commerce/pipeline");
 
 const BRAND_HOST = "direct.example.test";
-// A separate hostname (same stub server) stands in for couponvault.net: a true third party, never
-// the brand's own domain, so firstParty detection (hostAllowed) sees it the same way it would the
-// real couponvault.net.
-const COUPONVAULT_HOST = "couponvault.example.test";
 type Page = { status?: number; html?: string; json?: unknown };
 const pages = new Map<string, Page>();
 
@@ -42,7 +38,6 @@ let server: http.Server;
 let port = 0;
 let restoreEnv: () => void;
 const site = () => `http://${BRAND_HOST}:${port}`;
-const couponVaultSite = () => `http://${COUPONVAULT_HOST}:${port}`;
 
 beforeAll(async () => {
   server = http.createServer((req, res) => {
@@ -69,7 +64,7 @@ beforeAll(async () => {
   const realLookup = dns.lookup.bind(dns) as (...args: unknown[]) => void;
   vi.spyOn(dns, "lookup").mockImplementation(((hostname: string, opts: unknown, cb?: unknown) => {
     const callback = (typeof opts === "function" ? opts : cb) as (err: Error | null, address: unknown, family?: number) => void;
-    if (hostname.toLowerCase() === BRAND_HOST || hostname.toLowerCase() === COUPONVAULT_HOST) {
+    if (hostname.toLowerCase() === BRAND_HOST) {
       const all = typeof opts === "object" && opts !== null && (opts as { all?: boolean }).all;
       return all ? callback(null, [{ address: "127.0.0.1", family: 4 }]) : callback(null, "127.0.0.1", 4);
     }
@@ -162,47 +157,6 @@ describe("direct crawl: no Apify, a plain HTTP fetch per page", () => {
     const run = await db.commerceRun.findFirstOrThrow({ where: { brandId: brand.id } });
     expect(JSON.stringify(run.errors)).toContain("ROBOTS_DISALLOWED");
     expect(await db.commerceOffer.count()).toBe(0);
-  });
-
-  it("also crawls the brand's promo page directly (no Apify, no browser) and verifies a real code", async () => {
-    const { brand: seeded } = await seedReviewAndBrand();
-    const promoUrl = `${site()}/promotions`;
-    const brand = await db.commerceBrand.update({ where: { id: seeded.id }, data: { promoUrls: [promoUrl] } });
-    discovered.urls = []; // no product pages this time: only the promo page is under test
-    pages.set("/promotions", { html: `<!doctype html><title>Offers</title><body><p>Use code SAVE20 for 20% off sitewide. Offer ends Dec 31, 2026.</p></body></html>` });
-
-    const r = await runDirectBrandCrawl(brand, "test");
-    expect(r.coupons).toMatchObject({ pages: 1, candidates: 1, found: 1 });
-
-    const coupon = await db.commerceCoupon.findFirstOrThrow({ where: { merchant: brand.name, code: "SAVE20" } });
-    expect(coupon).toMatchObject({ status: "VERIFIED", discount: "20% off", sourceUrl: promoUrl });
-  });
-
-  it("also reads the brand's CouponVault page (its own coupon site), via its sitemap, as a trusted tier-5 feed", async () => {
-    const restore = withEnv({ COUPONVAULT_BASE_URL: couponVaultSite() });
-    try {
-      const { brand } = await seedReviewAndBrand();
-      discovered.urls = [];
-      // officialDomainsOf() returns the registrable domain (direct.example.test → example.test): that is
-      // the domain CouponVault's own slug ("example-test") would have to match, not the full BRAND_HOST.
-      const cvSlug = "example-test";
-      pages.set("/sitemap.xml", { html: `<?xml version="1.0"?><urlset><url><loc>${couponVaultSite()}/software/${cvSlug}</loc></url></urlset>` });
-      pages.set(`/software/${cvSlug}`, {
-        html:
-          `<!doctype html><title>Offers</title><script type="application/ld+json">` +
-          `{"@context":"https://schema.org","@type":"ItemList","itemListElement":[{"@type":"ListItem","position":1,"item":{"@context":"https://schema.org","@type":"Coupon","name":"Get 20% OFF","description":"","code":"CVAULT20","validThrough":"2086-09-24T00:00:00+00:00","url":"${site()}"}}]}` +
-          `</script><body>CouponVault listing</body>`,
-      });
-      const { fetchCouponVaultMap } = await import("@/lib/commerce/couponvault");
-      const map = await fetchCouponVaultMap();
-      const r = await runDirectBrandCrawl(brand, "test", new Date(), map);
-      expect(r.coupons).toMatchObject({ pages: 1, found: 1 });
-
-      const coupon = await db.commerceCoupon.findFirstOrThrow({ where: { merchant: brand.name, code: "CVAULT20" } });
-      expect(coupon).toMatchObject({ status: "UNVERIFIED", sourceUrl: `${couponVaultSite()}/software/${cvSlug}` });
-    } finally {
-      restore();
-    }
   });
 
   it("deal-price-recheck: re-reads a deal whose price is getting old and updates it from the brand's own page", async () => {

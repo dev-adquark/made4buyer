@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { extractOffersFromJsonLd } from "@/lib/products/page-extract";
-import { classifyOffers, computeSaving, couponDealStatus, offerDealStatus, summarizeStatuses, validUntilMs, type DealBrandInput, type DealCouponInput, type DealOfferInput, type DealProductInput } from "@/lib/commerce/deal-status";
+import { classifyOffers, computeSaving, offerDealStatus, summarizeStatuses, validUntilMs, type DealBrandInput, type DealOfferInput, type DealProductInput } from "@/lib/commerce/deal-status";
 
 const HOUR = 3_600_000;
-const DAY = 24 * HOUR;
 const NOW = Date.parse("2026-10-15T12:00:00Z");
 const ago = (ms: number) => new Date(NOW - ms);
 const OPTS = { maxAgeMs: 48 * HOUR };
@@ -200,37 +199,6 @@ describe("classifyOffers", () => {
     expect(codes(byId.a)).toEqual(["DUPLICATE"]);
     expect(byId.c.status).toBe("VERIFIED"); // same product, same seller domain
     expect(byId.r1.status).toBe("ACTIVE"); // a different seller domain
-  });
-});
-
-describe("couponDealStatus", () => {
-  const coupon = (over: Partial<DealCouponInput> = {}): DealCouponInput => ({ code: "SAVE10", status: "VERIFIED", startsAt: null, expiresAt: null, lastVerifiedAt: ago(DAY), sourceUrl: "https://frame.work/promotions", brand, ...over });
-  const c = (over: Partial<DealCouponInput> = {}) => couponDealStatus(coupon(over), NOW, { maxAgeDays: 7 });
-
-  it("ACTIVE only for VERIFIED, started, unexpired and re-seen within the max age, on the official domain", () => {
-    expect(c()).toEqual({ status: "ACTIVE", reasons: [] });
-    expect(c({ startsAt: ago(DAY), expiresAt: new Date(NOW + DAY) }).status).toBe("ACTIVE");
-  });
-
-  it("EXPIRED: stored EXPIRED, stated expiry passed, or not re-seen within the max age", () => {
-    expect(c({ status: "EXPIRED" }).status).toBe("EXPIRED");
-    expect(codes(c({ expiresAt: ago(HOUR) }))).toEqual(["COUPON_EXPIRED"]);
-    expect(codes(c({ lastVerifiedAt: ago(8 * DAY) }))).toEqual(["COUPON_NOT_RESEEN"]);
-    expect(codes(c({ lastVerifiedAt: null }))).toEqual(["COUPON_NOT_RESEEN"]);
-  });
-
-  it("INVALID, CONFLICTING, UNVERIFIED, and VERIFIED-but-not-started", () => {
-    expect(c({ status: "INVALID" }).status).toBe("INVALID");
-    expect(c({ code: " " }).status).toBe("INVALID");
-    expect(c({ status: "CONFLICTING" }).status).toBe("CONFLICTING");
-    expect(c({ status: "UNVERIFIED" }).status).toBe("UNVERIFIED");
-    expect(c({ status: "UNKNOWN" }).status).toBe("UNVERIFIED");
-    const thirdParty = c({ sourceUrl: "https://coupons.example.com/framework" });
-    expect(thirdParty.status).toBe("UNVERIFIED");
-    expect(codes(thirdParty)).toEqual(["COUPON_NOT_FIRST_PARTY"]);
-    const future = c({ startsAt: new Date(NOW + 2 * DAY) });
-    expect(future.status).toBe("VERIFIED");
-    expect(codes(future)).toEqual(["COUPON_NOT_STARTED"]);
   });
 });
 

@@ -1,4 +1,4 @@
-/* Deals page, coupon cards and filters. Imported by app/deals/page.tsx and components/official-deals.tsx
+/* Deals page, deal cards and filters. Imported by app/deals/page.tsx and components/official-deals.tsx
    (the cards also render on the homepage rail and review pages). Uses the global design tokens only. */
 
 .deals-page .deals-sub { display: block; font-size: 0.4em; line-height: 0.95; margin-top: 0.14em; font-variation-settings: "wdth" 88; letter-spacing: 0.005em; }
@@ -23,35 +23,11 @@
 .deals-filter .df-status { margin: 0; }
 .deals-filter .df-status:empty { display: none; }
 
-/* Coupon card */
-.coupon-grid { grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); }
-.coupon-grid.compact { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; list-style: none; margin: 0; padding: 0; }
-.coupon-card { position: relative; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; padding: 16px; background: var(--sheet); border: 1px solid var(--ink); min-width: 0; }
-.coupon-card::after { content: ""; position: absolute; left: -1px; top: 0; bottom: 0; width: 4px; background: var(--cat, var(--ok)); }
-.coupon-card .cc-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
-.coupon-card .cc-brand { margin: 0; font: 600 12.5px/1.2 var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink); overflow-wrap: anywhere; }
-.coupon-card .cc-offer { margin: 0; font: 800 22px/1.15 var(--f-ui); text-transform: uppercase; letter-spacing: 0.01em; color: var(--ink); overflow-wrap: anywhere; }
-.coupon-card .cc-code { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 12px; border: 1px dashed var(--ink); background: var(--paper); }
-.coupon-card .cc-code-label { font: 500 11px/1 var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); flex: none; }
-.coupon-card .cc-code code { min-width: 0; font: 800 20px/1.1 var(--f-mono); letter-spacing: 0.08em; overflow-wrap: anywhere; user-select: all; }
-.coupon-card .cc-meta { margin: 0; font: 12.5px/1.45 var(--f-mono); color: var(--muted); overflow-wrap: anywhere; }
-.coupon-card .cc-check { color: var(--ok); font: 800 13px var(--f-ui); }
-.coupon-card .cc-meta time { color: var(--ok); font-weight: 600; }
-.coupon-card .cc-terms { margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink-2); overflow-wrap: anywhere; }
-.coupon-card .cc-label { font: 500 11px/1 var(--f-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-right: 4px; }
-.coupon-card .cc-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 4px; }
-.coupon-card .cc-actions .btn { flex: 1 1 auto; min-height: 40px; }
-.coupon-card .cc-copy[data-state="copied"] { background: var(--ok); border-color: var(--ok); color: #fff; }
-.coupon-card .btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; box-shadow: var(--focus); }
-
 /* Current price card: same frame as a drop, quieter price. */
 .price-card .dc-price { font-size: 36px; }
 
 @media (max-width: 480px) {
   .deals-filter { padding: 12px; }
-  .coupon-card { padding: 14px; }
-  .coupon-card .cc-offer { font-size: 19px; }
-  .coupon-card .cc-code code { font-size: 18px; }
 }
 /* 24px touch target. */
 .deals-jump a { display: inline-flex; align-items: center; min-height: 24px; }

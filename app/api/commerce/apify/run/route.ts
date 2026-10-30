@@ -6,9 +6,9 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 /**
- * POST /api/commerce/apify/run {brand?: slug, purpose?: "PRODUCT" | "COUPON" | "DEAL"} — admin,
+ * POST /api/commerce/apify/run {brand?: slug, purpose?: "PRODUCT" | "DEAL"} — admin,
  * same-origin, rate-limited, audited. With a brand: that brand's run now. Without: the job that
- * starts runs for the next due brands (commerce-discover, or commerce-coupons for COUPON).
+ * starts runs for the next due brands (commerce-discover).
  */
 export const POST = adminJsonPost(
   "commerce-apify-run",

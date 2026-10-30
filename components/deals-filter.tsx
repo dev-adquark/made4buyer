@@ -30,14 +30,10 @@ function matches(el: HTMLElement, f: DealsFilterState): boolean {
   if (f.seller && d.seller !== f.seller) return false;
   if (f.verified && d.kind !== f.verified) return false;
   if (f.discount && !(num(d.savingPct) >= Number(f.discount))) return false;
-  // A price range applies to items that have a price (drops, current prices); a coupon states none.
-  const priced = d.price !== undefined && d.price !== "";
-  if (priced || !el.closest("#coupons")) {
-    const min = Number(f.min);
-    const max = Number(f.max);
-    if (f.min && Number.isFinite(min) && !(num(d.price) >= min)) return false;
-    if (f.max && Number.isFinite(max) && max > 0 && !(num(d.price) <= max)) return false;
-  }
+  const min = Number(f.min);
+  const max = Number(f.max);
+  if (f.min && Number.isFinite(min) && !(num(d.price) >= min)) return false;
+  if (f.max && Number.isFinite(max) && max > 0 && !(num(d.price) <= max)) return false;
   return true;
 }
 

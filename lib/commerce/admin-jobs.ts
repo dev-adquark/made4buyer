@@ -20,8 +20,6 @@ export const PURPOSE_JOB: Record<RunPurpose, string> = { PRODUCT: "commerce-disc
 
 /**
  * Verification scopes → jobs. "deals" is registered by the deal classifier; until then it answers 503.
- * Coupons have no verification scope: brand-site coupon crawling was removed, and Feedico codes are
- * verified by its own sync (lib/commerce/feedico.ts), not an on-demand admin check.
  */
 export const VERIFY_JOBS = { links: "commerce-validate-links", official: "commerce-official-verify", deals: "commerce-classify-deals" } as const;
 export type VerifyScope = keyof typeof VERIFY_JOBS;

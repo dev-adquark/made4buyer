@@ -5,7 +5,6 @@ import type { ReactElement } from "react";
 import { prerender } from "react-dom/static";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
-import { markCrossPageConflicts, markExpiredCoupons, normalizeCoupons, recordDisappearances, upsertCoupons } from "@/lib/commerce/coupons";
 import { HIDDEN_LINK_STATUSES, runLinkValidation } from "@/lib/commerce/link-check";
 import { collectCommerceRuns, commerceBudget, runCommerceCollect, startProductRun } from "@/lib/commerce/pipeline";
 import { runIngestion } from "@/lib/pipeline/ingest";
@@ -18,7 +17,7 @@ import { withEnv } from "../support/env";
 
 /**
  * Owner scenarios, end to end: the real commerce pipeline (start → collect → match → offers/facts,
- * coupon crawl → verify, link checks, staleness) against a local Apify stand-in and a local
+ * link checks, staleness) against a local Apify stand-in and a local
  * "official brand site", then what /deals (DealsPage) and the review page actually render.
  *
  * The brand site is frame.work, resolved to the local stub for this test process only (the SSRF-safe
@@ -74,7 +73,6 @@ let restoreEnv: () => void;
 
 const site = () => `http://${BRAND_HOST}:${port}`;
 const productUrl = (slug: string) => `${site()}/products/${slug}`;
-const promoUrl = () => `${site()}/promotions`;
 
 beforeAll(async () => {
   server = http.createServer((req, res) => {
@@ -141,7 +139,6 @@ beforeAll(async () => {
     COMMERCE_MONTHLY_BUDGET_USD: undefined, // the $30 default
     COMMERCE_BRANDS_PER_RUN: undefined,
     COMMERCE_LINK_CHECK_DELAY_MS: "0",
-    COMMERCE_COUPON_MAX_AGE_DAYS: undefined,
     PRODUCT_PRICE_MAX_AGE_HOURS: undefined, // 48 h
     CONTENT_API_URL: undefined,
     AUTO_PUBLISH_ENABLED: undefined,
@@ -178,7 +175,7 @@ async function seedReviewAndBrand() {
   const review = await db.normalizedReview.findFirstOrThrow({ where: { sourceId: "fw13" } });
   expect(review.status).toBe("PUBLISHED");
   const primary = await db.contentEntity.findFirstOrThrow({ where: { normalizedReviewId: review.id, role: "PRIMARY" } });
-  const brand = await db.commerceBrand.create({ data: { name: "Framework", slug: "framework", officialDomain: BRAND_HOST, categories: ["laptops"], promoUrls: [promoUrl()], crawlFrequencyHours: 24, crawlWindowStartHour: null } });
+  const brand = await db.commerceBrand.create({ data: { name: "Framework", slug: "framework", officialDomain: BRAND_HOST, categories: ["laptops"], crawlFrequencyHours: 24, crawlWindowStartHour: null } });
   return { review, entityId: primary.productEntityId, brand };
 }
 
@@ -205,9 +202,6 @@ function pageItem(url: string, jsonLd: unknown[], title = "Framework Laptop 13")
   return { m4bCommerce: 1, url, canonicalUrl: url, title: `${title} | Framework`, jsonLd, meta: {}, h1: title, breadcrumbs: [], specTables: [], images: [], lang: "en-US" };
 }
 
-/** One dataset item as COUPON_PAGE_FUNCTION returns it. */
-const couponItem = (codes: Array<{ code: string; context: string }>) => ({ m4bCoupon: 1, url: promoUrl(), title: "Framework offers", candidates: codes.map((c) => ({ ...c, element: "p" })), jsonLd: [] });
-
 /** Starts a product run for the brand with this dataset and collects it (as commerce-collect does). */
 async function crawl(items: unknown[], now = new Date()) {
   const brand = await db.commerceBrand.findFirstOrThrow({ where: { slug: "framework" } });
@@ -217,23 +211,6 @@ async function crawl(items: unknown[], now = new Date()) {
   const collected = await collectCommerceRuns("test", now);
   expect(collected.collected).toBe(1);
   return collected;
-}
-
-/**
- * Stores one official promo page's codes exactly as the (now removed) first-party coupon crawl
- * used to: normalize → cross-page conflicts → upsert → disappearances → expire. No Apify run; the
- * only coupon source left in production is the Feedico feed (lib/commerce/feedico.ts), but these
- * scenarios still exercise the shared classification/display rules (lib/commerce/deal-status.ts).
- */
-async function couponCrawl(codes: Array<{ code: string; context: string }>) {
-  const brand = await db.commerceBrand.findFirstOrThrow({ where: { slug: "framework" } });
-  const page = couponItem(codes);
-  const now = new Date();
-  const all = normalizeCoupons(page, brand).coupons;
-  markCrossPageConflicts(all);
-  await upsertCoupons({ brandId: brand.id, coupons: all, observedAt: now, now });
-  await recordDisappearances({ merchant: brand.name, sourceUrl: page.url, presentCodes: all.map((c) => c.code), now });
-  await markExpiredCoupons(now);
 }
 
 // ── Rendering and global display checks ──────────────────────────────────
@@ -299,14 +276,14 @@ async function reviewPage(slug: string) {
   return { markup, text: await checkPublic(markup) };
 }
 
-/** Markup of one /deals section by its heading id ("drops-title", "codes-title", "prices-title"). */
+/** Markup of one /deals section by its heading id ("drops-title", "prices-title"). */
 function section(markup: string, headingId: string): string {
   const at = markup.indexOf(`id="${headingId}"`);
   if (at < 0) return "";
   const end = markup.indexOf("</section>", at);
   return markup.slice(at, end < 0 ? undefined : end);
 }
-const cards = (markup: string) => (markup.match(/class="(?:deal|coupon)-card[ "]/g) ?? []).length;
+const cards = (markup: string) => (markup.match(/class="deal-card[ "]/g) ?? []).length;
 /** Row labels of the review page's "Key facts" table. */
 function keyFactsRows(markup: string): string[] {
   const at = markup.indexOf('id="facts"');
@@ -325,7 +302,6 @@ function expectNoDeals(d: { markup: string; text: string }) {
   expect(d.text).toContain(NO_VERIFIED_OFFER);
   expect(cards(d.markup)).toBe(0);
   expect(d.markup).not.toContain('id="drops-title"');
-  expect(d.markup).not.toContain('id="codes-title"');
   expect(JSON.stringify(jsonLd(d.markup))).not.toContain('"Offer"');
 }
 
@@ -443,31 +419,6 @@ describe("owner scenarios: pipeline → /deals and review page", () => {
     const r = await reviewPage(review.slug);
     expect(r.markup.match(/class="offer-alt"/g) ?? []).toHaveLength(1);
     expect(r.markup.match(new RegExp(`/go/${offers[0].id}`, "g")) ?? []).toHaveLength(1);
-  });
-
-  it("4. expired coupon (stated expiry passed): EXPIRED and never shown", async () => {
-    const { review } = await seedReviewAndBrand();
-    const soon = new Date(Date.now() + 2 * 86_400_000);
-    const soonText = soon.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
-    await couponCrawl([
-      { code: "OLD15", context: "Use code OLD15 for 15% off laptops. Expires Jan 1, 2020." },
-      { code: "WEEKEND5", context: `Use code WEEKEND5 for 5% off accessories. Offer ends ${soonText}.` },
-    ]);
-    expect(await db.commerceCoupon.findFirstOrThrow({ where: { code: "OLD15" } })).toMatchObject({ status: "EXPIRED" });
-    expect(await db.commerceCoupon.findFirstOrThrow({ where: { code: "WEEKEND5" } })).toMatchObject({ status: "VERIFIED" });
-    let d = await deals();
-    expect(d.text).toContain("WEEKEND5");
-    expect(d.text).not.toContain("OLD15");
-
-    // WEEKEND5's stated end passes: the next collect expires it (row kept).
-    expect(await markExpiredCoupons(new Date(soon.getTime() + 86_400_000))).toBe(1);
-    expect(await db.commerceCoupon.findFirstOrThrow({ where: { code: "WEEKEND5" } })).toMatchObject({ status: "EXPIRED" });
-    expect(await db.commerceCoupon.count()).toBe(2);
-    d = await deals();
-    expect(d.text).not.toMatch(/OLD15|WEEKEND5/);
-    expectNoDeals(d);
-    const r = await reviewPage(review.slug);
-    expect(r.text).not.toMatch(/OLD15|WEEKEND5/);
   });
 
   it("5. broken URL (link check 404 / redirect to the home page): BROKEN, hidden from /deals and the review, row kept", async () => {
@@ -664,45 +615,18 @@ describe("owner scenarios: pipeline → /deals and review page", () => {
     expect(product.offers).toMatchObject({ "@type": "Offer", price: 799, priceCurrency: "USD" });
   });
 
-  it("10. valid coupon published on the brand's official promo page: VERIFIED and shown under promo codes", async () => {
-    const { review } = await seedReviewAndBrand();
-    const ends = new Date(Date.now() + 30 * 86_400_000);
-    const endsText = ends.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
-    await couponCrawl([{ code: "SAVE10", context: `Use code SAVE10 for 10% off laptops. Offer ends ${endsText}.` }]);
-    const c = await db.commerceCoupon.findFirstOrThrow({ where: { code: "SAVE10" } });
-    expect(c).toMatchObject({ status: "VERIFIED", discount: "10% off", discountType: "PERCENT", sourceUrl: promoUrl() });
-    expect(c.verificationEvidence).toMatch(/^Published on /);
-
-    const d = await deals();
-    const codes = section(d.markup, "codes-title");
-    expect(d.text).toContain("Latest coupons");
-    expect(cards(codes)).toBe(1);
-    expect(visibleText(codes)).toContain("SAVE10");
-    expect(visibleText(codes)).toContain("Framework promo code");
-    expect(visibleText(codes)).toContain("10% off");
-    expect(visibleText(codes)).toMatch(/Verified just now on official brand site/);
-    const r = await reviewPage(review.slug);
-    expect(r.text).toContain("SAVE10");
-    // The review page shows the same coupon card (same rule, same markup).
-    expect(r.text).toMatch(/Verified just now on official brand site/);
-  });
-
   it("11. no verified deals: the empty state and no cards", async () => {
     const { review } = await seedReviewAndBrand();
-    // Only non-qualifying data from the pipeline: a price without a stated regular price, and a code
-    // the page does not present as a promotion.
+    // Only non-qualifying data from the pipeline: a price without a stated regular price.
     const url = productUrl("laptop13");
     await crawl([pageItem(url, [productLd(url, { price: "999.00" })])]);
-    await couponCrawl([{ code: "FW2026XL", context: "Model FW2026XL ships with a 65W charger." }]);
-    expect(await db.commerceCoupon.count({ where: { status: "VERIFIED" } })).toBe(0);
     expect(await db.commerceOffer.count({ where: { listPrice: { not: null } } })).toBe(0);
 
     const d = await deals();
     expect(d.markup).not.toContain('id="drops-title"');
-    expect(d.markup).not.toContain('id="codes-title"');
     expect(d.text).toContain(NO_VERIFIED_OFFER);
-    // The reviewed product's current price is not a deal card under drops/codes.
-    expect(cards(section(d.markup, "drops-title")) + cards(section(d.markup, "codes-title"))).toBe(0);
+    // The reviewed product's current price is not a deal card under drops.
+    expect(cards(section(d.markup, "drops-title"))).toBe(0);
 
     // With nothing at all, not even a current-price card.
     await db.commerceOffer.updateMany({ data: { status: "STALE" } });

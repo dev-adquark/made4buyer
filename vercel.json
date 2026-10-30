@@ -39,10 +39,6 @@
       "schedule": "45 23 1,15 * *"
     },
     {
-      "path": "/api/cron/feedico-coupons",
-      "schedule": "0 6 1,15 * *"
-    },
-    {
       "path": "/api/cron/content-rewrite",
       "schedule": "30 6 1,15 * *"
     },
@@ -192,11 +188,7 @@
     },
     {
       "path": "/api/cron/daily-article",
-      "schedule": "30 2 * * *"
-    },
-    {
-      "path": "/api/cron/daily-article?slot=evening",
-      "schedule": "30 13 * * *"
+      "schedule": "30 2 * * 1"
     }
   ]
 }

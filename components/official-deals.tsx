@@ -1,11 +1,10 @@
 import "@/app/deals/deals.css";
 import Link from "next/link";
 import BrandLogo from "@/components/brand-logo";
-import CopyCodeButton from "@/components/copy-code-button";
 import SafeImg from "@/components/safe-img";
 import type { DealCardImage } from "@/lib/images/deal-card-image";
 import { placeholderPath } from "@/lib/pipeline/images";
-import type { CurrentPrice, PriceDrop, PromoCode } from "@/lib/public/deals";
+import type { CurrentPrice, PriceDrop } from "@/lib/public/deals";
 import { relativeTime } from "@/lib/public/display";
 import { categoryName } from "@/lib/taxonomy/definitions";
 import { themeStyle } from "@/lib/taxonomy/themes";
@@ -33,13 +32,6 @@ function filterAttrs(f: FilterInput) {
     "data-price": n(f.price),
     "data-checked": f.checked ? String(Date.parse(f.checked)) : "",
   };
-}
-
-/** The whole percent a code's own offer text states ("20% off sitewide" → 20); null when it states none. Never inferred. */
-export function statedPercent(text: string | null): number | null {
-  const m = text?.match(/(?<![\d.])(\d{1,3}(?:\.\d+)?)\s?%/);
-  const n = m ? Math.floor(Number(m[1])) : NaN;
-  return n > 0 && n <= 100 ? n : null;
 }
 
 /** "3 hours ago" in a <time> carrying the exact instant, followed by the absolute time. */
@@ -197,89 +189,6 @@ export function PriceDropCard({ d, headingLevel = 3 }: { d: PriceDrop; headingLe
 }
 
 /**
- * One promo code from a brand's own official site or store, verified within the coupon window:
- * brand, the offer exactly as stated (only when stated), the code with Copy code, when it was last
- * verified, terms and expiry only when stated, and View offer (the official page that publishes it).
- */
-export function PromoCodeCard({ c, headingLevel = 3 }: { c: PromoCode; headingLevel?: 2 | 3 }) {
-  const H = headingLevel === 2 ? "h2" : "h3";
-  const codeId = `code-${c.id}`;
-  const verified = c.lastVerifiedAt ? relativeTime(c.lastVerifiedAt) : null;
-  const listed = c.viaFeed && c.checkedAt ? relativeTime(c.checkedAt) : null;
-  const terms = [c.eligibility, c.restrictions].filter((x): x is string => Boolean(x));
-  return (
-    <article className="coupon-card" style={themeStyle(c.categories[0]) as React.CSSProperties}>
-      <div className="cc-head">
-        <H className="cc-brand">
-          <BrandLogo slug={c.brandSlug} name={c.brandName} height={18} />
-          {c.brandName}
-          <span className="visually-hidden"> promo code</span>
-        </H>
-        {c.viaFeed ? <span className="trust checked">Via Made4Buyers</span> : <span className="trust verified">Verified</span>}
-      </div>
-      {c.discount && <p className="cc-offer">{c.discount}</p>}
-      <div className="cc-code">
-        <span className="cc-code-label">Code</span>
-        <code id={codeId}>{c.code}</code>
-      </div>
-      {c.viaFeed ? (
-        <p className="cc-meta">
-          Verified by Made4Buyers
-          {c.checkedAt && (
-            <>
-              {" "}· checked{" "}
-              <time dateTime={c.checkedAt} title={fmtDateTime(c.checkedAt)}>
-                {listed ?? fmtDateTime(c.checkedAt)}
-              </time>
-            </>
-          )}
-          . Not verified on {c.brandName}&rsquo;s own site.
-        </p>
-      ) : (
-      <p className="cc-meta">
-        <span className="cc-check" aria-hidden="true">
-          ✓
-        </span>{" "}
-        {c.lastVerifiedAt ? (
-          <>
-            Verified{" "}
-            <time dateTime={c.lastVerifiedAt} title={fmtDateTime(c.lastVerifiedAt)}>
-              {verified ?? fmtDateTime(c.lastVerifiedAt)}
-            </time>
-          </>
-        ) : (
-          "Verified"
-        )}{" "}
-        on {c.verifiedVia.toLowerCase()} · {c.source.replace(/ \(official site\)$/, "")}
-      </p>
-      )}
-      {terms.length > 0 && (
-        <p className="cc-terms">
-          <span className="cc-label">Terms</span> {terms.join(" ")}
-        </p>
-      )}
-      {c.expiresAt && (
-        <p className="cc-terms">
-          <span className="cc-label">Expires</span> {fmtDate(c.expiresAt)} (as stated)
-        </p>
-      )}
-      <div className="cc-actions">
-        <CopyCodeButton code={c.code} targetId={codeId} className="btn small cc-copy" />
-        {c.useUrl && (
-          <a className="btn primary small" href={c.useUrl} rel="nofollow noopener" target="_blank">
-            View offer
-            <span className="visually-hidden">
-              {" "}
-              for {c.code} on {c.brandName}&rsquo;s {c.viaFeed ? "website" : "official site"} (opens in a new tab)
-            </span>
-          </a>
-        )}
-      </div>
-    </article>
-  );
-}
-
-/**
  * A recently verified current price: the price the seller's page states now, with no stated previous
  * price. Labelled as a current price, never as a deal or a saving.
  */
@@ -344,19 +253,6 @@ export function PriceDropGrid({ drops, headingLevel = 3 }: { drops: PriceDrop[];
       {drops.map((d) => (
         <li key={d.id} {...filterAttrs({ categories: d.categories, brandSlug: d.brandSlug, seller: d.sellerDomain, kind: d.verifiedKind, savingPercent: d.savingPercent, saving: d.saving, price: d.price, checked: d.observedAt })}>
           <PriceDropCard d={d} headingLevel={headingLevel} />
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-export function PromoCodeGrid({ codes, headingLevel = 3 }: { codes: PromoCode[]; headingLevel?: 2 | 3 }) {
-  if (!codes.length) return null;
-  return (
-    <ul className="deal-grid coupon-grid" data-deal-list="">
-      {codes.map((c) => (
-        <li key={c.id} {...filterAttrs({ categories: c.categories, brandSlug: c.brandSlug, seller: c.sellerDomain, kind: "official", savingPercent: statedPercent(c.discount), checked: c.checkedAt ?? c.lastVerifiedAt })}>
-          <PromoCodeCard c={c} headingLevel={headingLevel} />
         </li>
       ))}
     </ul>

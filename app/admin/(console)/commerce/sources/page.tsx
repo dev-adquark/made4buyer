@@ -43,9 +43,8 @@ const tone = (v: string | null | undefined): Tone => (v ? (TONE[v] ?? (/FAIL|ERR
 
 /**
  * Admin → Commerce → Sources: the source registry. Every official brand site the engine reads
- * (products, prices, deals, first-party promotions) with its crawl health, what its runs found and
- * how its products verify — and the one editor for brands. Non-brand sources are listed read-only
- * (reviewed and enabled in Coupons).
+ * (products, prices, deals) with its crawl health, what its runs found and
+ * how its products verify — and the one editor for brands. Non-brand sources are listed read-only.
  */
 export default async function CommerceSourcesPage({ searchParams }: { searchParams: SearchParams }) {
   await requireAdminPage();
@@ -83,8 +82,8 @@ export default async function CommerceSourcesPage({ searchParams }: { searchPara
       <h1>Commerce sources</h1>
       <Flash ok={param(sp, "ok")} error={param(sp, "error")} />
       <p className="muted">
-        The source registry: the official brand sites the commerce engine reads products, prices, deals and first-party promotions from, and the one place they are edited. Only the official domain (and its subdomains) is crawled; robots.txt is checked before every discovery, and a site that disallows crawling or cannot serve its
-        robots.txt is not crawled. Every registry URL must be https on the brand’s official domain, without a port or tracking parameters. “Found” is the total records Apify extracted across the brand’s runs; “Accepted” the total accepted into products, offers or coupons; “Verification” counts the official-site
+        The source registry: the official brand sites the commerce engine reads products, prices and deals from, and the one place they are edited. Only the official domain (and its subdomains) is crawled; robots.txt is checked before every discovery, and a site that disallows crawling or cannot serve its
+        robots.txt is not crawled. Every registry URL must be https on the brand’s official domain, without a port or tracking parameters. “Found” is the total records Apify extracted across the brand’s runs; “Accepted” the total accepted into products or offers; “Verification” counts the official-site
         status of the Made4Buyers products its commerce products are attached to.
       </p>
 
@@ -174,11 +173,10 @@ export default async function CommerceSourcesPage({ searchParams }: { searchPara
                     <div className="small muted">{b.categories.map((c) => CATEGORY_BY_SLUG.get(c)?.name ?? c).join(", ")}</div>
                     <details className="small">
                       <summary>
-                        {b.dealUrls.length} deal · {b.productUrls.length} product · {b.promoUrls.length} promo · {b.discoveryUrls.length} discovery · {b.productUrlPatterns.length} patterns
+                        {b.dealUrls.length} deal · {b.productUrls.length} product · {b.discoveryUrls.length} discovery · {b.productUrlPatterns.length} patterns
                       </summary>
                       <div style={{ wordBreak: "break-all" }}>Deal pages: {b.dealUrls.join(", ") || "none"}</div>
                       <div style={{ wordBreak: "break-all" }}>Product pages: {b.productUrls.join(", ") || "none"}</div>
-                      <div style={{ wordBreak: "break-all" }}>Promotions: {b.promoUrls.join(", ") || "none"}</div>
                       <div style={{ wordBreak: "break-all" }}>Discovery: {b.discoveryUrls.join(", ") || "robots.txt Sitemap lines"}</div>
                       <div style={{ wordBreak: "break-all" }}>Patterns: {b.productUrlPatterns.join(", ") || "heuristic"}</div>
                       <div>
@@ -281,7 +279,7 @@ export default async function CommerceSourcesPage({ searchParams }: { searchPara
 
       <h2 id="cs-sources-h">Non-brand sources</h2>
       <p className="small muted">
-        Third-party sources stay disabled until their terms are reviewed; they are reviewed and enabled in <Link href="/admin/commerce/coupons">Coupons</Link>.
+        Third-party sources stay disabled until their terms are reviewed.
       </p>
       <div className="table-wrap">
         <table className="table responsive" aria-labelledby="cs-sources-h">
@@ -346,7 +344,7 @@ export default async function CommerceSourcesPage({ searchParams }: { searchPara
             {!sources.length && (
               <tr>
                 <td colSpan={10}>
-                  No non-brand sources. They are added and reviewed in <Link href="/admin/commerce/coupons">Coupons</Link>.
+                  No non-brand sources.
                 </td>
               </tr>
             )}

@@ -33,9 +33,6 @@ describe("next / previous run (UTC)", () => {
   const COST_FREE_EXEMPT: Record<string, [string, string]> = {
     "/api/cron/commerce-direct-crawl": ["*", "*"],
     "/api/cron/deal-price-recheck": ["*", "*"],
-    // Keyword-to-Blog is a flat-fee plan capped per day (KEYWORD_TO_BLOG_DAILY_LIMIT), not billed per call:
-    // a morning guide and an evening article every day (owner decision, 2026-10-19).
-    "/api/cron/daily-article": ["*", "*"],
   };
 
   it("every vercel.json schedule is cost-free-job cadence, weekly (Monday-only) or biweekly (the 1st and 15th), never more often than that", () => {
@@ -67,13 +64,11 @@ describe("next / previous run (UTC)", () => {
     }
   });
 
-  it("runs the Feedico coupon sync on the 1st and 15th of the month, 11:30 IST (06:00 UTC)", () => {
+  it("has no coupon schedule, and computes the 1st-and-15th 06:00 UTC slot (11:30 IST) correctly", () => {
     const crons = (vercelConfig as { crons: Array<{ path: string; schedule: string }> }).crons;
-    const feedico = crons.filter((c) => c.path === "/api/cron/feedico-coupons");
-    expect(feedico.map((c) => c.schedule)).toEqual(["0 6 1,15 * *"]);
+    expect(crons.filter((c) => /coupon/i.test(c.path))).toEqual([]);
     expect(iso(nextRun("0 6 1,15 * *", NOW))).toBe("2026-10-15T06:00:00.000Z");
     expect(formatInZone(nextRun("0 6 1,15 * *", NOW)!, "Asia/Kolkata")).toMatch(/11:30/);
-    expect(new Date("2026-10-15T06:00:00Z").toLocaleString("en-US", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" })).toBe("11:30 AM");
     expect(iso(previousRun("0 6 1,15 * *", NOW))).toBe("2026-10-01T06:00:00.000Z");
   });
 
@@ -132,7 +127,7 @@ describe("scheduled jobs", () => {
     const vercel = entries.filter((e) => e.origin === "vercel");
     const crons = (vercelConfig as { crons: Array<{ path: string; schedule: string }> }).crons;
     expect(vercel).toHaveLength(crons.reduce((n, c) => n + cronJobsFor(jobFromCronPath(c.path)!.job).length, 0));
-    expect(vercel.filter((e) => e.job === "daily-article").map((e) => e.query)).toEqual([undefined, "slot=evening"]);
+    expect(vercel.filter((e) => e.job === "daily-article").map((e) => e.query)).toEqual([undefined]);
     expect(entries.filter((e) => e.origin === "github-actions")).toEqual([]);
     expect(jobFromCronPath("/api/cron/commerce-collect")).toEqual({ job: "commerce-collect", query: undefined });
     expect(jobFromCronPath("/elsewhere")).toBeNull();

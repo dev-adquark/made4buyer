@@ -46,7 +46,6 @@ beforeAll(async () => {
     PEXELS_API_BASE_URL: `${stub.base}/pexels/v1`,
     UNSAFE_ALLOW_LOOPBACK_FOR_TESTS: "true",
     IMAGE_ENRICHMENT_URL: undefined,
-    COMMERCE_COUPON_MAX_AGE_DAYS: undefined,
     PRODUCT_PRICE_MAX_AGE_HOURS: undefined,
     AFFILIATE_PROVIDER: undefined,
     SITE_URL: "https://www.made4buyers.com",

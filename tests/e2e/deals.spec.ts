@@ -5,9 +5,9 @@ import { cleanupDealFixtures, disconnect, FIX, HIDDEN_TEXT, seedAndPublish } fro
 
 /**
  * The populated Deals experience: commerce rows seeded straight into the E2E database (one valid
- * official price drop among a stale, an out-of-stock, a broken-link and a utm-duplicate offer; one
- * verified code among an expired and an unverified one), then /deals and the homepage rail are
- * checked for what is shown, what is hidden, markup, clipboard, keyboard, axe, layout and links.
+ * official price drop among a stale, an out-of-stock, a broken-link and a utm-duplicate offer).
+ * /deals and the homepage rail are checked for what is shown, what is hidden, markup, keyboard,
+ * axe, layout and links.
  *
  * Runs before pipeline.spec.ts (alphabetical) and removes its data afterwards, purging the deals
  * cache, so the rest of the suite still sees the empty state.
@@ -28,10 +28,7 @@ test.afterAll(async () => {
 });
 
 const drops = (page: Page) => page.getByRole("region", { name: "Verified price drops" });
-const codes = (page: Page) => page.getByRole("region", { name: "Latest coupons" });
 const viewDeal = (scope: Locator | Page) => scope.getByRole("link", { name: /^View deal\b/ });
-const codeLinkOf = (scope: Locator | Page) => scope.getByRole("link", { name: /^View offer\b/ });
-const copyButton = (scope: Locator | Page) => scope.getByRole("button", { name: /^Cop(y|ied)\b/ });
 
 async function settle(page: Page) {
   // The settled state a reader sees: finish scroll reveals (same as the pipeline suite's audit).
@@ -44,16 +41,15 @@ async function seriousAxe(page: Page): Promise<string[]> {
   return result.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`);
 }
 
-test("deals: only the valid drop and the verified code are listed, with the right saving", async ({ page }) => {
+test("deals: only the valid drop is listed, with the right saving", async ({ page }) => {
   const res = await page.goto("/deals");
   expect(res?.status()).toBe(200);
   // (Each section carries a hidden "nothing matches this filter" note; none may be visible.)
   await expect(page.getByText(NO_VERIFIED_OFFER).filter({ visible: true })).toHaveCount(0);
 
-  // Exactly one price drop (the utm duplicate collapsed into it) and one promo code.
+  // Exactly one price drop (the utm duplicate collapsed into it).
   await expect(drops(page).locator("[data-deal]")).toHaveCount(1);
-  await expect(codes(page).locator("[data-deal]")).toHaveCount(1);
-  // The third section lists current prices without a stated previous price: none of the fixtures
+  // The second section lists current prices without a stated previous price: none of the fixtures
   // qualifies (the out-of-stock and broken offers must not fall through into it).
   const recent = page.getByRole("region", { name: "Recently verified" });
   await expect(recent).toBeVisible();
@@ -73,22 +69,6 @@ test("deals: only the valid drop and the verified code are listed, with the righ
   await expect(viewDeal(drop)).toHaveCount(1);
   await expect(viewDeal(drop)).toHaveAttribute("href", FIX.valid.url);
 
-  const code = codes(page).locator("[data-deal]").first();
-  // Brand, the offer exactly as stated, the code with "Copy code", when it was verified, the stated
-  // terms and expiry, and "View offer" to the brand's own page that publishes it.
-  await expect(code.getByRole("heading", { name: new RegExp(`^${FIX.brand.name}\\b`) })).toBeVisible();
-  await expect(code.locator(".cc-offer")).toHaveText(FIX.codes.verifiedDiscount);
-  await expect(code.locator("code")).toHaveText(FIX.codes.verified);
-  await expect(copyButton(code)).toHaveText("Copy code");
-  await expect(code).toContainText(/✓\s*Verified\s*1 hour ago/);
-  await expect(code.locator("time[datetime]").first()).toHaveAttribute("datetime", /^\d{4}-\d{2}-\d{2}T/);
-  await expect(code).toContainText(/Terms\s*New and returning customers/);
-  await expect(code).toContainText(/Expires\s*[A-Z][a-z]{2} \d{1,2}, \d{4} \(as stated\)/);
-  await expect(code).not.toContainText("Last checked");
-  await expect(codeLinkOf(code)).toHaveCount(1);
-  await expect(codeLinkOf(code)).toHaveAttribute("href", FIX.promoUrl);
-  await expect(codeLinkOf(code)).toHaveAttribute("rel", /\bnofollow\b.*\bnoopener\b|\bnoopener\b.*\bnofollow\b/);
-
   const text = await page.locator("body").innerText();
   for (const hidden of HIDDEN_TEXT) expect(text, `"${hidden}" must not be listed`).not.toContain(hidden);
   expect(text.match(FORBIDDEN_PUBLIC_TOKENS)?.[0], "forbidden token on /deals").toBeUndefined();
@@ -100,15 +80,12 @@ test("deals: only the valid drop and the verified code are listed, with the righ
   await expect(page.locator('meta[name="robots"][content*="noindex"]')).toHaveCount(0);
 });
 
-test("deals: filters apply only on 'Apply filters', a price range never hides coupons, invalid ranges are refused, Clear resets", async ({ page }) => {
+test("deals: filters apply only on 'Apply filters', invalid ranges are refused, Clear resets", async ({ page }) => {
   await page.goto("/deals");
   await settle(page);
   const visibleDrops = () => drops(page).locator("[data-deal]:visible").count();
-  const visibleCodes = () => codes(page).locator("[data-deal]:visible").count();
   const dropsBefore = await visibleDrops();
-  const codesBefore = await visibleCodes();
   expect(dropsBefore).toBeGreaterThan(0);
-  expect(codesBefore).toBeGreaterThan(0);
   const apply = page.getByRole("button", { name: "Apply filters" });
   await expect(apply).toBeEnabled();
 
@@ -118,7 +95,6 @@ test("deals: filters apply only on 'Apply filters', a price range never hides co
   expect(await visibleDrops()).toBe(dropsBefore);
   await apply.click();
   await expect.poll(visibleDrops).toBe(0);
-  expect(await visibleCodes()).toBe(codesBefore); // coupons state no price: never hidden by a price range
   await expect(page).toHaveURL(/[?&]max=1\b/);
 
   // Invalid ranges are refused with a message and change nothing.
@@ -153,52 +129,6 @@ test("deals: Offer JSON-LD only for the valid drop", async ({ page }) => {
   for (const hidden of HIDDEN_TEXT) expect(all).not.toContain(hidden);
 });
 
-test("deals: Copy copies the code and announces it", async ({ browser }) => {
-  const context = await browser.newContext({ permissions: ["clipboard-read", "clipboard-write"] });
-  const page = await context.newPage();
-  await page.goto("/deals");
-  const code = codes(page).locator("[data-deal]").first();
-  const copy = copyButton(code);
-  await expect(copy).toBeVisible();
-  await copy.click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(FIX.codes.verified);
-  // Announced to assistive tech through a polite live region, and shown on the button.
-  const live = code.locator('[role="status"][aria-live="polite"]');
-  await expect(live).toHaveText("Copied");
-  await expect(copy).toContainText("Copied");
-  await context.close();
-});
-
-test("deals: keyboard reaches View deal, Copy code and View offer with a visible focus ring", async ({ page }) => {
-  await page.goto("/deals");
-  await settle(page);
-  const targets: Array<[string, RegExp]> = [
-    ["View deal", /^View deal\b/],
-    ["Copy code", /^Copy code\b/],
-    ["View offer", /^View offer\b/],
-  ];
-  const reached = new Map<string, { visible: boolean; style: string }>();
-  await page.locator("body").focus();
-  for (let i = 0; i < 120 && reached.size < targets.length; i++) {
-    await page.keyboard.press("Tab");
-    const f = await page.evaluate(() => {
-      const el = document.activeElement as HTMLElement | null;
-      if (!el || el === document.body) return null;
-      const name = (el.getAttribute("aria-label") ?? el.innerText ?? el.textContent ?? "").replace(/\s+/g, " ").trim();
-      const cs = getComputedStyle(el);
-      const outline = cs.outlineStyle !== "none" && parseFloat(cs.outlineWidth) > 0;
-      const shadow = cs.boxShadow !== "none" && cs.boxShadow !== "";
-      return { name, focusVisible: el.matches(":focus-visible"), ring: outline || shadow, style: `${cs.outlineStyle} ${cs.outlineWidth} ${cs.outlineColor} / ${cs.boxShadow}` };
-    });
-    if (!f) continue;
-    for (const [label, re] of targets) if (!reached.has(label) && re.test(f.name)) reached.set(label, { visible: f.focusVisible && f.ring, style: f.style });
-  }
-  for (const [label] of targets) {
-    expect(reached.has(label), `Tab reaches ${label}`).toBe(true);
-    expect(reached.get(label)?.visible, `${label} shows a visible focus indicator (${reached.get(label)?.style})`).toBe(true);
-  }
-});
-
 test("deals and homepage: no serious or critical axe violations", async ({ page }) => {
   for (const p of ["/deals", "/"]) {
     await page.goto(p);
@@ -215,28 +145,25 @@ test("deals: responsive at phone, tablet and desktop widths", async ({ browser }
     await settle(v);
     const { scrollWidth, innerWidth } = await v.evaluate(() => ({ scrollWidth: document.scrollingElement!.scrollWidth, innerWidth: window.innerWidth }));
     expect(scrollWidth, `no horizontal scroll at ${name}`).toBeLessThanOrEqual(innerWidth);
-    for (const card of [drops(v).locator("[data-deal]").first(), codes(v).locator("[data-deal]").first()]) {
+    for (const card of [drops(v).locator("[data-deal]").first()]) {
       await card.scrollIntoViewIfNeeded();
       await expect(card).toBeVisible();
       const box = await card.boundingBox();
       expect(box && box.x >= 0 && box.x + box.width <= width + 1, `card fits the viewport at ${name}`).toBe(true);
     }
     await expect(viewDeal(drops(v))).toBeVisible();
-    await expect(copyButton(codes(v))).toBeVisible();
-    await expect(codeLinkOf(codes(v))).toBeVisible();
     await info.attach(`deals-populated-${name}`, { body: await v.screenshot({ fullPage: true }), contentType: "image/png" });
     await v.close();
   }
 });
 
-test("homepage: Deals and coupons rail shows the drop and the code and links to /deals", async ({ page }) => {
+test("homepage: Deals rail shows the drop and links to /deals", async ({ page }) => {
   await page.goto("/");
-  const rail = page.getByRole("region", { name: "Deals and coupons" });
+  const rail = page.getByRole("region", { name: "Deals", exact: true });
   await expect(rail).toBeVisible();
   await expect(rail).toContainText(FIX.valid.product);
   await expect(rail).toContainText(FIX.valid.priceText);
   await expect(rail).toContainText(FIX.valid.savingText);
-  await expect(rail).toContainText(FIX.codes.verified);
   const railText = await rail.innerText();
   for (const hidden of HIDDEN_TEXT) expect(railText).not.toContain(hidden);
   const all = rail.getByRole("link", { name: /All deals/ });
@@ -293,7 +220,7 @@ test("deals: every link is internal and live, or external with nofollow noopener
     expect(rel, `rel of external link ${l.href}`).toEqual(expect.arrayContaining(["nofollow", "noopener"]));
     expect(u.protocol, l.href).toBe("https:");
   }
-  expect(external, "the drop and the code link out to the brand").toBeGreaterThanOrEqual(2);
+  expect(external, "the drop links out to the brand").toBeGreaterThanOrEqual(1);
   for (const path of internal) {
     if (path.startsWith("/go/")) {
       // Click-out redirects are not followed (they leave the site); they must point at the seller.
@@ -314,5 +241,5 @@ test("cleanup restores the empty state for the rest of the suite", async ({ page
   await expect(page.locator("[data-deal]")).toHaveCount(0);
   expect((await page.locator('script[type="application/ld+json"]').allTextContents()).join("")).not.toContain('"Offer"');
   await page.goto("/");
-  await expect(page.getByRole("region", { name: "Deals and coupons" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Deals", exact: true })).toHaveCount(0);
 });

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Badge, CostBadge, when } from "@/components/admin-ui";
 import { requireAdminPage } from "@/lib/admin/guard";
 import { integrationReadiness } from "@/lib/ops/live-check";
-import { affiliateCost, analyticsCost, apifyCommerceCost, apifyReviewCost, contentApiCost, feedicoCost, gscCost, keywordToBlogCost, pexelsCost, type CostInfo } from "@/lib/ops/api-costs";
+import { affiliateCost, analyticsCost, apifyCommerceCost, apifyReviewCost, contentApiCost, gscCost, keywordToBlogCost, pexelsCost, priceSearchCost, type CostInfo } from "@/lib/ops/api-costs";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Integrations" };
@@ -34,7 +34,7 @@ export default async function IntegrationsPage() {
     contentApi: contentApiCost(),
     apify: combinedApifyCost(review, commerce),
     pexels: pexelsCost(),
-    feedico: feedicoCost(),
+    priceSearch: priceSearchCost(),
     keywordToBlog: kwToBlog,
     affiliate: affiliateCost(),
     gsc: gscCost(),

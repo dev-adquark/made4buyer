@@ -7,7 +7,6 @@ import { resetDb } from "../support/db";
 import { withEnv } from "../support/env";
 
 const HOUR = 3_600_000;
-const DAY = 24 * HOUR;
 const BODY = "The Alpha Phone has a bright display and a long-lasting battery. We tested it for a month.";
 
 beforeAll(async () => {
@@ -62,28 +61,18 @@ async function seed() {
   await offer({ destinationUrl: "https://shop.example.test/p/1?gclid=abc" }); // duplicate of `stale`
   await offer({ seller: "Other", destinationUrl: "https://other.example.test/x", price: 450, linkStatus: "BROKEN" });
 
-  const coupon = (over: Record<string, unknown>) => db.commerceCoupon.create({ data: { merchant: "Alpha", code: "X", sourceUrl: "https://alpha.example.test/promo", observedAt: new Date(), ...over } });
-  const expired = await coupon({ code: "OLD10", status: "VERIFIED", expiresAt: new Date(Date.now() - DAY), lastVerifiedAt: new Date() });
-  await coupon({ code: "UNSEEN", status: "VERIFIED", lastVerifiedAt: new Date(Date.now() - 30 * DAY) });
-  await coupon({ code: "MAYBE", status: "CONFLICTING" });
-  await coupon({ code: "DUP5", status: "UNVERIFIED", sourceUrl: "https://alpha.example.test/a" });
-  await coupon({ merchant: "alpha ", code: "dup5", status: "UNVERIFIED", sourceUrl: "https://alpha.example.test/b" });
-  return { r1, r2, stale, expired };
+  return { r1, r2, stale };
 }
 
 const EXPECTED: Record<string, number> = {
   "unverified-public-facts": 1,
   "unverified-official": 1,
   "stale-fresh-offers": 1,
-  "expired-verified-coupons": 1,
-  "unseen-verified-coupons": 1,
   "conflicting-fact-fields": 1,
-  "conflicting-coupons": 1,
   "duplicate-offers": 1,
   "duplicate-review-titles": 1,
   "duplicate-review-content": 1,
   "duplicate-commerce-products": 1,
-  "duplicate-coupons": 1,
   "broken-offer-links": 1,
   "missing-hero-image": 1,
   "image-missing-source": 1,
@@ -91,8 +80,8 @@ const EXPECTED: Record<string, number> = {
 };
 
 async function tableCounts() {
-  const [reviews, images, facts, products, offers, coupons, cproducts] = await Promise.all([db.normalizedReview.count(), db.imageAsset.count(), db.productFact.count(), db.productEntity.count(), db.commerceOffer.count(), db.commerceCoupon.count(), db.commerceProduct.count()]);
-  return { reviews, images, facts, products, offers, coupons, cproducts };
+  const [reviews, images, facts, products, offers, cproducts] = await Promise.all([db.normalizedReview.count(), db.imageAsset.count(), db.productFact.count(), db.productEntity.count(), db.commerceOffer.count(), db.commerceProduct.count()]);
+  return { reviews, images, facts, products, offers, cproducts };
 }
 
 describe("data-integrity audit", () => {
@@ -101,12 +90,12 @@ describe("data-integrity audit", () => {
   });
 
   it("detects each flag type on seeded data", async () => {
-    const restore = withEnv({ PRODUCT_PRICE_MAX_AGE_HOURS: undefined, COMMERCE_COUPON_MAX_AGE_DAYS: undefined });
+    const restore = withEnv({ PRODUCT_PRICE_MAX_AGE_HOURS: undefined });
     try {
       const { r1, r2 } = await seed();
       const result = await runDataAudit("test", { fix: false });
       expect(result.counts).toEqual(EXPECTED);
-      expect(result.fixed).toEqual({ offersMarkedStale: 0, couponsMarkedExpired: 0 });
+      expect(result.fixed).toEqual({ offersMarkedStale: 0 });
 
       const titles = await listFlagged("duplicate-review-titles", 1);
       expect(titles?.rows[0].detail).toContain(r1.slug);
@@ -129,23 +118,20 @@ describe("data-integrity audit", () => {
   });
 
   it("applies only the safe fixes, audits them and deletes nothing", async () => {
-    const { r2, stale, expired } = await seed();
+    const { r2, stale } = await seed();
     const before = await tableCounts();
     const bodyBefore = (await db.normalizedReview.findUniqueOrThrow({ where: { id: r2.id } })).body;
 
     const result = await runDataAudit("test");
     expect(result.counts["stale-fresh-offers"]).toBe(1);
-    expect(result.fixed).toEqual({ offersMarkedStale: 1, couponsMarkedExpired: 1 });
+    expect(result.fixed).toEqual({ offersMarkedStale: 1 });
     expect((await db.commerceOffer.findUniqueOrThrow({ where: { id: stale.id } })).status).toBe("STALE");
-    expect((await db.commerceCoupon.findUniqueOrThrow({ where: { id: expired.id } })).status).toBe("EXPIRED");
     // Other rows untouched.
     expect(await db.commerceOffer.count({ where: { status: "FRESH" } })).toBe(2);
-    expect(await db.commerceCoupon.count({ where: { status: "VERIFIED" } })).toBe(1);
 
     const audits = await db.auditLog.findMany({ where: { action: { startsWith: "data_audit.fix." } }, orderBy: { action: "asc" } });
-    expect(audits.map((a) => a.action)).toEqual(["data_audit.fix.coupons_expired", "data_audit.fix.offers_stale"]);
-    expect(audits[1].metadata).toMatchObject({ count: 1, ids: [stale.id] });
-    expect(audits[0].metadata).toMatchObject({ count: 1, ids: [expired.id] });
+    expect(audits.map((a) => a.action)).toEqual(["data_audit.fix.offers_stale"]);
+    expect(audits[0].metadata).toMatchObject({ count: 1, ids: [stale.id] });
 
     expect(await tableCounts()).toEqual(before);
     expect((await db.normalizedReview.findUniqueOrThrow({ where: { id: r2.id } })).body).toBe(bodyBefore);
@@ -156,9 +142,8 @@ describe("data-integrity audit", () => {
     expect(await db.automationSetting.findUnique({ where: { key: DATA_AUDIT_SETTING } })).not.toBeNull();
     const again = await runDataAudit("test");
     expect(again.counts["stale-fresh-offers"]).toBe(0);
-    expect(again.counts["expired-verified-coupons"]).toBe(0);
-    expect(again.fixed).toEqual({ offersMarkedStale: 0, couponsMarkedExpired: 0 });
-    expect(await db.auditLog.count({ where: { action: { startsWith: "data_audit.fix." } } })).toBe(2);
+    expect(again.fixed).toEqual({ offersMarkedStale: 0 });
+    expect(await db.auditLog.count({ where: { action: { startsWith: "data_audit.fix." } } })).toBe(1);
   });
 
   it("runs as the data-audit job under its lock and records the run", async () => {
@@ -167,7 +152,7 @@ describe("data-integrity audit", () => {
     expect(result.status).toBe("OK");
     expect(result.totalFlagged).toBeGreaterThan(0);
     expect(await db.jobRun.findFirstOrThrow({ where: { job: "data-audit" } })).toMatchObject({ status: "SUCCEEDED", outcome: "OK", trigger: "admin:owner@example.test" });
-    expect(await db.auditLog.count({ where: { actor: "owner@example.test", action: { startsWith: "data_audit.fix." } } })).toBe(2);
+    expect(await db.auditLog.count({ where: { actor: "owner@example.test", action: { startsWith: "data_audit.fix." } } })).toBe(1);
     expect(await db.jobLock.count()).toBe(0);
   });
 

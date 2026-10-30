@@ -1,4 +1,4 @@
-import { couponDealStatus, summarizeStatuses } from "./deal-status";
+import { summarizeStatuses } from "./deal-status";
 import { ERROR_CODES, isErrorCode } from "@/lib/errors";
 import { HIDDEN_LINK_STATUSES } from "./link-check";
 import { commerceBudget, monthlyBudgetUsd } from "./pipeline";
@@ -139,7 +139,7 @@ export function nextCommerceRuns(now = new Date()): NextCommerceRun[] {
 }
 
 /** Data-audit check counts used on the overview, evaluated live with the data-audit's own checks. */
-const INTEGRITY_CHECKS = { duplicateOffers: "duplicate-offers", conflictingCoupons: "conflicting-coupons", conflictingFacts: "conflicting-fact-fields" } as const;
+const INTEGRITY_CHECKS = { duplicateOffers: "duplicate-offers", conflictingFacts: "conflicting-fact-fields" } as const;
 type IntegrityKey = keyof typeof INTEGRITY_CHECKS;
 
 async function integrityCounts(now: Date): Promise<{ counts: Record<IntegrityKey, number>; source: "live" | "stored"; at: Date | null; lastAuditAt: Date | null }> {
@@ -162,25 +162,17 @@ async function integrityCounts(now: Date): Promise<{ counts: Record<IntegrityKey
   }
 }
 
-/** At most this many offers / coupons are classified for the "Deals by status" counts (newest first). */
+/** At most this many offers are classified for the "Deals by status" counts (newest first). */
 export const DEAL_STATUS_SAMPLE = 5000;
 
 /**
- * Offers and coupons counted by deal status (lib/commerce/deal-status.ts, the functions /deals uses),
- * with the most common reasons per status. Bounded: the newest DEAL_STATUS_SAMPLE rows of each.
+ * Offers counted by deal status (lib/commerce/deal-status.ts, the functions /deals uses),
+ * with the most common reasons per status. Bounded: the newest DEAL_STATUS_SAMPLE rows.
  */
 export async function dealStatusCounts(now = new Date()) {
-  const [offers, coupons] = await Promise.all([
-    loadClassifiedOffers({ take: DEAL_STATUS_SAMPLE, now: now.getTime() }),
-    db.commerceCoupon.findMany({
-      select: { code: true, status: true, startsAt: true, expiresAt: true, lastVerifiedAt: true, sourceUrl: true, brand: { select: { name: true, officialDomain: true, officialStoreUrl: true } } },
-      orderBy: { observedAt: "desc" },
-      take: DEAL_STATUS_SAMPLE,
-    }),
-  ]);
+  const offers = await loadClassifiedOffers({ take: DEAL_STATUS_SAMPLE, now: now.getTime() });
   return {
     offers: summarizeStatuses(offers.map((o) => o.verdict)),
-    coupons: summarizeStatuses(coupons.map((c) => couponDealStatus(c, now))),
     sampleLimit: DEAL_STATUS_SAMPLE,
   };
 }
@@ -190,8 +182,8 @@ export async function dealStatusCounts(now = new Date()) {
  * jobs and the public site use:
  *  - budget: commerceBudget() (sum of CommerceRun.usageUsd since the 1st of the UTC month vs monthlyBudgetUsd());
  *  - public offers: freshOfferWhere() (FRESH, observed within the price window, link not hidden) + USD + price > 0;
- *  - price drops / promo codes: loadOfficialDeals() (what /deals renders, uncached);
- *  - deals by status: dealStatusCounts() (offerDealStatus / couponDealStatus, the same functions);
+ *  - price drops: loadOfficialDeals() (what /deals renders, uncached);
+ *  - deals by status: dealStatusCounts() (offerDealStatus, the same function);
  *  - duplicates / conflicts: the data-audit checks (lib/ops/data-audit.ts).
  */
 export async function commerceMetrics(now = new Date()) {
@@ -205,7 +197,7 @@ export async function commerceMetrics(now = new Date()) {
   const hidden = { linkStatus: { in: [...HIDDEN_LINK_STATUSES] } };
   const cutoff = freshSince(now.getTime());
 
-  const [budget, runs24, ok24, failed24, runsMonth, okMonth, failedMonth, lastOk, productsTotal, matched, rejected, unmatched, offersTotal, publicOffers, staleOffers, hiddenLinkOffers, priceRejected, couponsTotal, couponsVerifiedActive, deals, integrity, statuses] = await Promise.all([
+  const [budget, runs24, ok24, failed24, runsMonth, okMonth, failedMonth, lastOk, productsTotal, matched, rejected, unmatched, offersTotal, publicOffers, staleOffers, hiddenLinkOffers, priceRejected, deals, integrity, statuses] = await Promise.all([
     commerceBudget(now),
     db.commerceRun.count({ where: since24 }),
     db.commerceRun.count({ where: { ...since24, ...ok } }),
@@ -223,8 +215,6 @@ export async function commerceMetrics(now = new Date()) {
     db.commerceOffer.count({ where: { OR: [{ status: "STALE" }, { status: "FRESH", observedAt: { lt: cutoff } }] } }),
     db.commerceOffer.count({ where: hidden }),
     db.auditLog.count({ where: { action: "PRICE_REJECTED", createdAt: { gte: monthStart } } }),
-    db.commerceCoupon.count(),
-    db.commerceCoupon.count({ where: { status: "VERIFIED", AND: [{ OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] }, { OR: [{ startsAt: null }, { startsAt: { lte: now } }] }] } }),
     loadOfficialDeals(now.getTime()),
     integrityCounts(now),
     dealStatusCounts(now),
@@ -246,15 +236,12 @@ export async function commerceMetrics(now = new Date()) {
     },
     products: { total: productsTotal, matched, rejected, unmatched },
     offers: { total: offersTotal, public: publicOffers, stale: staleOffers, hiddenLink: hiddenLinkOffers, priceRejectedThisMonth: priceRejected, duplicateGroups: integrity.counts.duplicateOffers },
-    conflicts: { coupons: integrity.counts.conflictingCoupons, factFields: integrity.counts.conflictingFacts, total: integrity.counts.conflictingCoupons + integrity.counts.conflictingFacts },
+    conflicts: { factFields: integrity.counts.conflictingFacts, total: integrity.counts.conflictingFacts },
     integrity: { source: integrity.source, at: integrity.at, lastAuditAt: integrity.lastAuditAt },
-    coupons: { total: couponsTotal, verifiedActive: couponsVerifiedActive, publicCodes: deals.codes.length },
     deals: { priceDrops: deals.drops.length, checkedAt: deals.checkedAt ? new Date(deals.checkedAt) : null },
     dealStatus: {
       offers: { ...statuses.offers, stored: offersTotal, truncated: offersTotal > statuses.offers.total },
-      coupons: { ...statuses.coupons, stored: couponsTotal, truncated: couponsTotal > statuses.coupons.total },
       publicPriceDrops: deals.drops.length,
-      publicPromoCodes: deals.codes.length,
       brokenLinks: hiddenLinkOffers,
       sampleLimit: statuses.sampleLimit,
     },

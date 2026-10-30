@@ -8,7 +8,6 @@ import { maxAgeMs } from "@/lib/products/facts";
 import { audit, type AuditContext } from "@/lib/security/audit";
 import { ensureBrandsSeeded } from "./brands";
 import { classifyOfferStatusesSafe } from "./classify";
-import { markExpiredCoupons } from "./coupons";
 import { HIDDEN_LINK_STATUSES, linkCheckBudgetMs, runLinkValidation } from "./link-check";
 import { runOfficialVerify } from "./official";
 import { collectCommerceRuns, isStopCode, markStaleOffers, startBrandRun } from "./pipeline";
@@ -31,8 +30,7 @@ import { revalidateCommerce } from "./revalidate";
  * (continueWeeklyRefresh) carry it on until it completes. Stages:
  *
  *   collect    collect finished product runs
- *   freshness  offers past PRODUCT_PRICE_MAX_AGE_HOURS → STALE; expired coupons (Feedico's own
- *              14-day freshness rule, lib/commerce/feedico.ts) → EXPIRED
+ *   freshness  offers past PRODUCT_PRICE_MAX_AGE_HOURS → STALE
  *   recheck    for every brand with public-candidate offers: a run of its offer pages due for a price
  *              re-check (then newly discovered URLs). COMMERCE_WEEKLY_BRANDS_PER_INVOCATION (default 8)
  *              brands per invocation; budget- and switch-gated; failure backoff respected
@@ -60,7 +58,7 @@ export const STAGES = ["collect", "freshness", "recheck", "discover", "settle", 
 export type Stage = (typeof STAGES)[number];
 export const STAGE_LABELS: Record<Stage, string> = {
   collect: "Collect finished runs",
-  freshness: "Mark stale offers and expired coupons",
+  freshness: "Mark stale offers",
   recheck: "Re-check prices of brands with deals",
   discover: "Discover brands not crawled in 7 days",
   settle: "Wait for this sweep's runs and collect them",
@@ -175,8 +173,6 @@ export type SweepCounters = {
   dealsCreated: number;
   dealsExpired: number;
   dealsHidden: number;
-  couponsVerified: number;
-  couponsExpired: number;
   linksChecked: number;
   linksFailed: number;
   verificationChecked: number;
@@ -205,8 +201,6 @@ export const emptyCounters = (): SweepCounters => ({
   dealsCreated: 0,
   dealsExpired: 0,
   dealsHidden: 0,
-  couponsVerified: 0,
-  couponsExpired: 0,
   linksChecked: 0,
   linksFailed: 0,
   verificationChecked: 0,
@@ -322,11 +316,9 @@ async function freshness(c: Ctx) {
   const cutoff = new Date(c.now.getTime() - maxAgeMs("HIGH"));
   const goingStale = await db.commerceOffer.findMany({ where: { status: "FRESH", observedAt: { lt: cutoff } }, select: { price: true, listPrice: true } });
   const stale = await markStaleOffers(c.now);
-  const expired = await markExpiredCoupons(c.now);
   c.state.counters.offersMarkedStale += stale;
   c.state.counters.dealsExpired += Math.min(stale, goingStale.filter(isDealOffer).length);
-  c.state.counters.couponsExpired += expired;
-  if (stale || expired) await revalidateCommerce();
+  if (stale) await revalidateCommerce();
 }
 
 /** Starts one run per queued brand (re-checks first, then discovery), resumable across invocations. */
@@ -468,9 +460,8 @@ const STAGE_FNS: Record<Stage, StageFn> = {
     // An admin-forced sweep's fixes are attributed to that admin; otherwise to the system.
     const r = await runDataAudit(c.trigger);
     c.state.counters.auditFlagged = r.totalFlagged;
-    c.state.counters.auditFixed += r.fixed.offersMarkedStale + r.fixed.couponsMarkedExpired;
+    c.state.counters.auditFixed += r.fixed.offersMarkedStale;
     c.state.counters.offersMarkedStale += r.fixed.offersMarkedStale;
-    c.state.counters.couponsExpired += r.fixed.couponsMarkedExpired;
     return true;
   },
   async summary(c) {
@@ -482,7 +473,6 @@ const STAGE_FNS: Record<Stage, StageFn> = {
     s.counters.recordsAccepted = runs.reduce((n, r) => n + (r.accepted ?? 0), 0);
     s.counters.recordsRejected = runs.reduce((n, r) => n + (r.rejected ?? 0), 0);
     s.counters.offersUpdated = await db.commerceOffer.count({ where: { observedAt: { gte: since } } });
-    s.counters.couponsVerified = await db.commerceCoupon.count({ where: { status: "VERIFIED", lastVerifiedAt: { gte: since } } });
     const snapshot = await readJson<{ sweepId: string; ids: string[] }>(SNAPSHOT_KEY);
     const before = new Set(snapshot?.sweepId === s.sweepId ? snapshot.ids : []);
     const now = new Set(await publicDealIds());
@@ -520,7 +510,7 @@ export function summaryLine(s: Pick<SweepState, "weekKey" | "counters">, duratio
   const c = s.counters;
   return (
     `week ${s.weekKey} completed: ${c.brandsProcessed} brands, ${c.runsStarted} runs; records ${c.recordsDiscovered} discovered/${c.recordsAccepted} accepted/${c.recordsRejected} rejected, ${c.offersUpdated} offers updated; ` +
-    `deals +${c.dealsCreated} created/${c.dealsExpired} expired/${c.dealsHidden} hidden (${c.dealsNow} live); coupons ${c.couponsVerified} verified/${c.couponsExpired} expired; ${c.linksFailed} links failed; ` +
+    `deals +${c.dealsCreated} created/${c.dealsExpired} expired/${c.dealsHidden} hidden (${c.dealsNow} live); ${c.linksFailed} links failed; ` +
     `${c.verificationFailures} verification failures; ${c.apiErrors} API errors; ${c.retries} retries; ${durationLabel(durationMs)}`
   );
 }

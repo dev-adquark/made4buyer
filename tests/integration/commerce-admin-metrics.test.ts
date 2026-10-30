@@ -15,7 +15,7 @@ const LAST_MONTH = new Date("2026-09-20T08:00:00Z");
 let restoreEnv: () => void = () => {};
 beforeEach(async () => {
   await resetDb();
-  restoreEnv = withEnv({ COMMERCE_MONTHLY_BUDGET_USD: undefined, PRODUCT_PRICE_MAX_AGE_HOURS: undefined, COMMERCE_COUPON_MAX_AGE_DAYS: undefined });
+  restoreEnv = withEnv({ COMMERCE_MONTHLY_BUDGET_USD: undefined, PRODUCT_PRICE_MAX_AGE_HOURS: undefined });
 });
 afterEach(() => restoreEnv());
 
@@ -33,11 +33,6 @@ const offer = (productId: string, data: Record<string, unknown> = {}) =>
     data: { productId, seller: "Acme", sellerType: "MANUFACTURER", destinationUrl: "https://www.acme-audio.com/products/p1", price: 90, currency: "USD", observedAt: ago(2 * HOUR), linkStatus: "OK", ...data },
   });
 
-let c = 0;
-const coupon = (brandId: string, data: Record<string, unknown> = {}) => {
-  c++;
-  return db.commerceCoupon.create({ data: { brandId, merchant: "Acme", code: `SAVE${c}`, sourceUrl: "https://www.acme-audio.com/promotions", observedAt: ago(DAY), discount: "10% off", ...data } });
-};
 
 /** Seeds one known data set; every expected number below is derived from it by hand. */
 async function seed() {
@@ -71,14 +66,6 @@ async function seed() {
   for (const at of [ago(DAY), ago(2 * DAY), LAST_MONTH]) await db.auditLog.create({ data: { actor: "system", action: "PRICE_REJECTED", entityType: "commerce_product", entityId: p1.id, createdAt: at } });
   await db.auditLog.create({ data: { actor: "system", action: "PRICE_UPDATED", entityType: "commerce_product", entityId: p1.id, createdAt: ago(DAY) } });
 
-  // Coupons: 6 total; VERIFIED + active (started, unexpired) = 2; shown on /deals = 1.
-  await coupon(brand.id, { status: "VERIFIED", lastVerifiedAt: ago(DAY) });
-  await coupon(brand.id, { status: "VERIFIED", lastVerifiedAt: ago(30 * DAY) }); // active, but not re-seen recently: not public
-  await coupon(brand.id, { status: "VERIFIED", lastVerifiedAt: ago(DAY), expiresAt: ago(DAY) });
-  await coupon(brand.id, { status: "VERIFIED", lastVerifiedAt: ago(DAY), startsAt: new Date(NOW.getTime() + 2 * DAY) });
-  await coupon(brand.id, { status: "CONFLICTING" });
-  await coupon(brand.id, { status: "UNVERIFIED" });
-
   // One product entity whose facts conflict.
   await db.productEntity.create({ data: { slug: "acme-one", name: "Acme One", matchKey: "acme one", factSummary: { conflicting: ["weight"] } } });
 }
@@ -103,10 +90,9 @@ describe("commerceMetrics", () => {
 
     expect(m.products).toEqual({ total: 4, matched: 1, rejected: 1, unmatched: 2 });
     expect(m.offers).toEqual({ total: 9, public: 3, stale: 3, hiddenLink: 2, priceRejectedThisMonth: 2, duplicateGroups: 1 });
-    expect(m.conflicts).toEqual({ coupons: 1, factFields: 1, total: 2 });
+    expect(m.conflicts).toEqual({ factFields: 1, total: 1 });
     expect(m.integrity.source).toBe("live");
     expect(m.integrity.lastAuditAt).toBeNull();
-    expect(m.coupons).toEqual({ total: 6, verifiedActive: 2, publicCodes: 1 });
     expect(m.deals.priceDrops).toBe(1);
 
     // Deals by status (lib/commerce/deal-status.ts, the functions /deals uses), from the same seed:
@@ -118,14 +104,9 @@ describe("commerceMetrics", () => {
     expect(m.dealStatus.offers.topReasons.EXPIRED).toEqual([{ code: "NOT_FRESH", count: 1 }, { code: "STALE", count: 1 }]);
     expect(m.dealStatus.offers.topReasons.INVALID).toEqual([{ code: "NO_PRICE", count: 1 }, { code: "NOT_USD", count: 1 }]);
     expect(m.dealStatus.offers.topReasons.UNVERIFIED).toEqual([{ code: "NO_OFFICIAL_CONFIRMATION", count: 2 }]);
-    // Coupons: 1 ACTIVE · 2 EXPIRED (not re-seen in 30 days; stated expiry passed) · 1 VERIFIED (starts later) · 1 CONFLICTING · 1 UNVERIFIED.
-    expect(m.dealStatus.coupons.byStatus).toEqual({ ACTIVE: 1, VERIFIED: 1, EXPIRED: 2, INVALID: 0, BROKEN: 0, CONFLICTING: 1, UNVERIFIED: 1 });
-    expect(m.dealStatus.coupons.topReasons.EXPIRED).toEqual([{ code: "COUPON_EXPIRED", count: 1 }, { code: "COUPON_NOT_RESEEN", count: 1 }]);
-    expect(m.dealStatus.coupons.topReasons.VERIFIED).toEqual([{ code: "COUPON_NOT_STARTED", count: 1 }]);
-    expect(m.dealStatus).toMatchObject({ publicPriceDrops: 1, publicPromoCodes: 1, brokenLinks: 2 });
+    expect(m.dealStatus).toMatchObject({ publicPriceDrops: 1, brokenLinks: 2 });
     // The ACTIVE counts are exactly what /deals lists.
     expect(m.dealStatus.offers.byStatus.ACTIVE).toBe(m.deals.priceDrops);
-    expect(m.dealStatus.coupons.byStatus.ACTIVE).toBe(m.coupons.publicCodes);
   });
 
   it("is all zeros on an empty database", async () => {
@@ -133,8 +114,8 @@ describe("commerceMetrics", () => {
     expect(m.budget.usedUsd).toBe(0);
     expect(m.budget.remainingUsd).toBe(30);
     expect(m.runs.lastSuccessAt).toBeNull();
-    expect(m.products.total + m.offers.total + m.offers.public + m.coupons.total + m.deals.priceDrops + m.conflicts.total + m.offers.duplicateGroups).toBe(0);
-    expect(m.dealStatus.offers.total + m.dealStatus.coupons.total + m.dealStatus.brokenLinks).toBe(0);
+    expect(m.products.total + m.offers.total + m.offers.public + m.deals.priceDrops + m.conflicts.total + m.offers.duplicateGroups).toBe(0);
+    expect(m.dealStatus.offers.total + m.dealStatus.brokenLinks).toBe(0);
   });
 
   it("warns at 80% of the budget and pauses until the next UTC month at 100%", async () => {
@@ -170,7 +151,7 @@ describe("commerceMetrics", () => {
 
   it("labels the stored data-audit timestamp", async () => {
     const finishedAt = "2026-10-15T11:00:00.000Z";
-    await db.automationSetting.create({ data: { key: DATA_AUDIT_SETTING, value: JSON.stringify({ status: "OK", trigger: "cron", startedAt: finishedAt, finishedAt, durationMs: 1, counts: { "duplicate-offers": 7 }, fixed: { offersMarkedStale: 0, couponsMarkedExpired: 0 }, totalFlagged: 7 }) } });
+    await db.automationSetting.create({ data: { key: DATA_AUDIT_SETTING, value: JSON.stringify({ status: "OK", trigger: "cron", startedAt: finishedAt, finishedAt, durationMs: 1, counts: { "duplicate-offers": 7 }, fixed: { offersMarkedStale: 0 }, totalFlagged: 7 }) } });
     const m = await commerceMetrics(NOW);
     // Counts are computed live (the stored 7 is history), and the stored run's time is reported.
     expect(m.integrity.source).toBe("live");

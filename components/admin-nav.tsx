@@ -9,12 +9,11 @@ const LINKS: Array<[string, string]> = [
   ["/admin/reviews", "All reviews"],
   ["/admin/entities", "Entities"],
   ["/admin/products", "Product data"],
-  // Commerce: overview, then Sources (the brand registry; /admin/commerce/brands forwards there), Products, Deals, Coupons, Runs.
+  // Commerce: overview, then Sources (the brand registry; /admin/commerce/brands forwards there), Products, Deals, Runs.
   ["/admin/commerce", "Commerce engine"],
   ["/admin/commerce/sources", "Commerce sources"],
   ["/admin/commerce/products", "Commerce products"],
   ["/admin/commerce/deals", "Commerce deals"],
-  ["/admin/commerce/coupons", "Coupons"],
   ["/admin/commerce/runs", "Commerce runs"],
   ["/admin/guides", "AI guides"],
   ["/admin/coverage", "Coverage & calendar"],

@@ -220,18 +220,3 @@ export async function publishedFreshOffers(opts: { categorySlug?: string; limit?
   }
   return [...best.values()].sort((a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt)).slice(0, opts.limit ?? 500);
 }
-
-/**
- * The commerce-engine brand behind a review's PRIMARY product (for its official promo codes):
- * the brand of an identity-matched CommerceProduct, else a configured brand with the same name.
- */
-export async function commerceBrandIdForReview(reviewId: string, brandName: string | null): Promise<string | null> {
-  const pid = await primaryProductId(reviewId);
-  if (pid) {
-    const p = await db.commerceProduct.findFirst({ where: { productEntityId: pid, brandId: { not: null } }, select: { brandId: true } });
-    if (p?.brandId) return p.brandId;
-  }
-  if (!brandName?.trim()) return null;
-  const b = await db.commerceBrand.findFirst({ where: { name: { equals: brandName.trim(), mode: "insensitive" } }, select: { id: true } });
-  return b?.id ?? null;
-}

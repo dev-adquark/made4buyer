@@ -71,19 +71,19 @@ export function runWhere(f: RunFilter): Prisma.CommerceRunWhereInput {
   };
 }
 
-export type RunFindings = { products: number; deals: number; coupons: number };
+export type RunFindings = { products: number; deals: number };
 
 /**
  * What a run's raw records currently source, for the given runs only: products (distinct
  * CommerceProducts whose latest record, or one of whose offers, came from the run), deals (offers
- * from the run whose stated list price is above the price) and coupons. An offer or product that a
+ * from the run whose stated list price is above the price).  An offer or product that a
  * later run observed again is attributed to the later run (its provenance moved).
  */
 export async function runFindings(runIds: string[]): Promise<Map<string, RunFindings>> {
   const out = new Map<string, RunFindings>();
   const ids = [...new Set(runIds)].slice(0, MAX_PAGE_LIMIT);
   if (!ids.length) return out;
-  const [products, deals, coupons] = await Promise.all([
+  const [products, deals] = await Promise.all([
     db.$queryRaw<Array<{ runId: string; n: number }>>`
       SELECT x."runId", COUNT(DISTINCT x.pid)::int AS n FROM (
         SELECT rr."runId", p.id AS pid FROM "commerce_raw_records" rr JOIN "commerce_products" p ON p."lastRawId" = rr.id WHERE rr."runId" = ANY(${ids})
@@ -93,13 +93,10 @@ export async function runFindings(runIds: string[]): Promise<Map<string, RunFind
     db.$queryRaw<Array<{ runId: string; n: number }>>`
       SELECT rr."runId", COUNT(o.id)::int AS n FROM "commerce_raw_records" rr JOIN "commerce_offers" o ON o."sourceRawId" = rr.id
       WHERE rr."runId" = ANY(${ids}) AND o."listPrice" IS NOT NULL AND o.price IS NOT NULL AND o."listPrice" > o.price GROUP BY rr."runId"`,
-    db.$queryRaw<Array<{ runId: string; n: number }>>`
-      SELECT rr."runId", COUNT(c.id)::int AS n FROM "commerce_raw_records" rr JOIN "commerce_coupons" c ON c."sourceRawId" = rr.id WHERE rr."runId" = ANY(${ids}) GROUP BY rr."runId"`,
   ]);
-  for (const id of ids) out.set(id, { products: 0, deals: 0, coupons: 0 });
+  for (const id of ids) out.set(id, { products: 0, deals: 0 });
   for (const r of products) out.get(r.runId)!.products = Number(r.n);
   for (const r of deals) out.get(r.runId)!.deals = Number(r.n);
-  for (const r of coupons) out.get(r.runId)!.coupons = Number(r.n);
   return out;
 }
 
@@ -160,7 +157,7 @@ export async function listRuns(f: RunFilter, paging: Paging): Promise<{ total: n
       extracted: r.extracted,
       accepted: r.accepted,
       rejected: r.rejected,
-      found: found.get(r.id) ?? { products: 0, deals: 0, coupons: 0 },
+      found: found.get(r.id) ?? { products: 0, deals: 0 },
       errors: summarizeRunErrors(r.errors),
       computeUnits: r.computeUnits,
       usageUsd: r.usageUsd,
@@ -355,7 +352,7 @@ export async function listDeals(f: DealFilter, paging: Paging): Promise<{ total:
   };
 }
 
-// ── Products and coupons (admin API) ─────────────────────────────────────────
+// ── Products (admin API) ─────────────────────────────────────────
 
 export type ProductFilter = { status?: string; brandSlug?: string; brandId?: string };
 
@@ -411,45 +408,6 @@ export async function listCommerceProducts(f: ProductFilter, paging: Paging) {
       };
     }),
   };
-}
-
-export type CouponFilter = { status?: string; brandSlug?: string };
-
-export async function listCommerceCoupons(f: CouponFilter, paging: Paging) {
-  const where: Prisma.CommerceCouponWhereInput = { ...(f.status ? { status: f.status } : {}), ...(f.brandSlug ? { brand: { slug: f.brandSlug } } : {}) };
-  const [total, items] = await Promise.all([
-    db.commerceCoupon.count({ where }),
-    db.commerceCoupon.findMany({
-      where,
-      orderBy: { observedAt: "desc" },
-      skip: paging.skip,
-      take: paging.limit,
-      select: {
-        id: true,
-        merchant: true,
-        code: true,
-        title: true,
-        discount: true,
-        discountType: true,
-        eligibility: true,
-        restrictions: true,
-        startsAt: true,
-        expiresAt: true,
-        status: true,
-        sourceUrl: true,
-        firstSeenAt: true,
-        observedAt: true,
-        lastVerifiedAt: true,
-        brand: { select: { slug: true, name: true } },
-      },
-    }),
-  ]);
-  return { total, items };
-}
-
-export async function couponStatusCounts(): Promise<Array<{ status: string; count: number }>> {
-  const rows = await db.commerceCoupon.groupBy({ by: ["status"], _count: { _all: true } });
-  return rows.map((r) => ({ status: r.status, count: r._count._all })).sort((a, b) => b.count - a.count || a.status.localeCompare(b.status));
 }
 
 // ── Source registry (per-brand health) ───────────────────────────────────────

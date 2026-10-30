@@ -156,7 +156,7 @@ function page(path: string, brand: string, price: number, listPrice?: number) {
   return item;
 }
 
-const productPosts = () => stub.posts.filter((p) => p.purpose !== "COUPON");
+const productPosts = () => stub.posts;
 
 // ── Price re-checks ───────────────────────────────────────────────────────
 
@@ -300,7 +300,7 @@ describe("weekly deals refresh", () => {
       expect(r2).toMatchObject({ status: "IN_PROGRESS", stage: "recheck" });
       expect(productPosts()).toHaveLength(2);
 
-      // Third invocation: last brand, then discovery/coupons, then waits for the RUNNING Apify runs.
+      // Third invocation: last brand, then discovery, then waits for the RUNNING Apify runs.
       const r3 = await weekly.continueWeeklyRefresh("cron", { budgetMs: 60_000 });
       expect(r3).toMatchObject({ status: "IN_PROGRESS", stage: "settle" });
       expect(r3.reason).toMatch(/waiting for this sweep's Apify runs/);

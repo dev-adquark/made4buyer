@@ -147,56 +147,34 @@ stored affiliate link on the next run.
    days, and records a 28-day clicks/impressions snapshot. All numbers come from Google; nothing
    is estimated.
 
-## 6a. Feedico coupon feed (optional)
+## 6b. Price search engine (optional)
 
-Promo codes that merchants publish through affiliate networks (CJ, Impact, Awin, …), for the brands
-in the registry only (matched by the merchant's exact website domain). Code: `lib/commerce/feedico.ts`.
+The site can ask your own price engine for prices whenever a visitor searches. Code:
+`lib/price-search/` (client + validation), shown in `/search` ("Prices" group) and available as
+`GET /api/price-search?q=…`.
 
-1. Feedico dashboard → **Account** → create an API token (`fdco_…`).
-2. Add it to Vercel **Production** only, marked Sensitive, then redeploy:
-   ```sh
-   npx vercel env add FEEDICO_API_KEY production --scope team_nWHsBPLFeOoHpJYXLxPC3eF9
-   npx vercel deploy --prod --yes --scope team_nWHsBPLFeOoHpJYXLxPC3eF9
-   ```
-3. Check it (one request, prints counts only): `FEEDICO_API_KEY=… npx tsx scripts/verify-feedico.ts`,
-   or Admin → Jobs → `feedico-coupons` → Run now.
+1. Set in Vercel (Production): `PRICE_SEARCH_API_URL` (https endpoint) and, if it needs one,
+   `PRICE_SEARCH_API_KEY`. Header name, scheme (`Bearer` or bare key), GET/POST, the query and
+   limit parameter names are configurable (`.env.example`).
+2. Admin → **Go-live** → run live checks: the `priceSearch` row calls the engine once with a sample
+   query and reports how many results are valid.
+3. Try it: `/search?q=laptop` or `/api/price-search?q=laptop`.
 
-**What it does.** The `feedico-coupons` job runs **once a week** (Friday 11:30 AM IST = 06:00 UTC):
-1. reads the first `FEEDICO_MAX_CATALOG_PAGES` (15) pages of Feedico's catalogue of coded coupons —
-   200 codes per page, **every merchant** — one request per page;
-2. asks Feedico once for each registry brand by name, so a brand's codes are always read in full.
+**What the engine must return.** JSON: a list (or `{ results | items | data | products | offers: [...] }`).
+Each result needs a name (`name`/`title`), a positive price (`price`, number or "$29.99"), a currency
+(`currency`, or a symbol in the price), and an https link (`url`/`link`). Optional: seller
+(`seller`/`store`/`merchant`), brand, previous price (`list_price`/`original_price`, shown only when above
+the price), availability, and a check time (`checked_at`/`updated_at`; a time older than the 48 h price
+window hides the result). A result missing a required field is dropped, never repaired. If your field
+names differ, tell us the response shape and the mapping in `lib/price-search/normalize.ts` is adjusted.
 
-Feedico lists ~90,000 codes (2026-10-09); reading all of them weekly (~450 requests) does not fit the
-Free plan, so each sync reads 15 pages + ~100 brand queries ≈ 115 requests (≤ 600/month with five
-Fridays). A merchant whose website is a registry brand's domain is stored under that brand (its codes
-also show on that brand's review pages); every other merchant under its own name. It stops at
-`FEEDICO_MONTHLY_REQUEST_BUDGET` (600) and on Feedico's own 429; a re-run within 12 hours is a no-op.
-A code is deactivated as "no longer listed" only where the read was complete (a brand whose codes all
-fit its query, or the whole catalogue); merchants the sync did not reach age out by the 14-day rule.
+**Behaviour.** One engine call per distinct query (cached 15 min), at most 30 searches/minute per
+visitor IP on the API. If the engine is slow (6 s), down or returns junk, the page simply shows no
+price group; nothing breaks.
 
-**14-day freshness.** A code is accepted only when Feedico confirmed it (its `fetchedAt`) within the
-last 14 days; a row with no `fetchedAt` is rejected (age unknown). Every run deactivates (INVALID, never
-deleted) each stored Feedico code whose latest Feedico confirmation is older than 14 days, even when the
-fetch itself could not run. A code Feedico confirms again later is reactivated as a candidate.
+## 6c. Paid-API call guard (all paid / quota APIs)
 
-**What gets published.** Every current Feedico code of every merchant is shown on the site (/deals →
-"All coupons", homepage coupons, /search, a registry brand's review pages), any storefront or currency
-(owner decision 2026-10-09: no US-only filter), labelled **"Via Feedico"**, not "Verified": it is listed by an
-affiliate feed, not checked on the brand's own page (owner decision, 2026-10-09). Shown only while it is
-stored as a current candidate, listed in a sync within 14 days, started and unexpired; a code missing
-from two consecutive successful fetches becomes INVALID, a passed end date EXPIRED, disagreeing network
-rows CONFLICTING. When the brand's own page publishes the same code, it is shown once, as the official
-verified code. "View offer" goes to the brand's own website (Feedico gives no offer link). Every sync
-refreshes the site's deals cache. Turn the feed off in Admin → Commerce → Coupons → Sources (Feedico
-coupon feed → Disable).
-
-**Terms.** Feedico's catalogue pools codes from programmes across all Feedico customers; networks and
-advertisers often allow a code to be published only by approved publishers. Confirm your own approval
-in each affiliate programme whose codes appear.
-
-## 6b. Paid-API call guard (all paid / quota APIs)
-
-Every call to Apify, Feedico, Pexels, the image enrichment service, Keyword-to-Blog and the Content
+Every call to Apify, Pexels, the image enrichment service, Keyword-to-Blog and the Content
 API goes through `lib/ops/api-guard.ts`: **one call per unit of work per trigger** (a brand, a review
 source, a run, a page, a search query) — no duplicate, no retry, no parallel call.
 
@@ -219,7 +197,7 @@ source, a run, a page, a search query) — no duplicate, no retry, no parallel c
 | Integration | Variables |
 |---|---|
 | Pexels images | `PEXELS_API_KEY` |
-| Feedico coupon feed | `FEEDICO_API_KEY` (section 6a) |
+| Price search engine | `PRICE_SEARCH_API_URL` (optional `PRICE_SEARCH_API_KEY`; section 6b) |
 | Keyword-to-Blog | `KEYWORD_TO_BLOG_API_URL`, `KEYWORD_TO_BLOG_API_KEY` (optional `KEYWORD_TO_BLOG_API_KEY_SECONDARY`) |
 | Analytics | first-party events need only `DATABASE_URL`; optional `NEXT_PUBLIC_ANALYTICS_ID` (public) |
 | Cron | `CRON_SECRET` (Vercel sends it automatically to `/api/cron/*`) |
@@ -233,7 +211,7 @@ npx tsx scripts/verify-admin.ts            # default https://made4buyers.com; --
 ```
 
 Headless Chromium signs in, opens every admin page (dashboard, commerce engine, commerce
-sources/products/deals/coupons/runs, sources, products, deals, schedules, data audit, images,
+sources/products/deals/runs, sources, products, deals, schedules, data audit, images,
 keywords, jobs, go-live, integrations), checks HTTP 200, no error boundary, the heading and
 content, checks the session cookie (HttpOnly, Secure, SameSite=Strict, `__Host-` prefix), signs out
 and prints a pass/fail table. Credentials are never printed. Needs `npx playwright install chromium`

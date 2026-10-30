@@ -1,4 +1,3 @@
-import { markExpiredCoupons } from "@/lib/commerce/coupons";
 import { db } from "@/lib/db";
 import { gscConfigured, inspectUrl } from "@/lib/gsc";
 import { recordFailure, resolveFailures } from "@/lib/pipeline/failures";
@@ -11,7 +10,6 @@ import { LockHeldError, withLock } from "./lock";
 import { errorSummary, finishJobRun, recordJobRun, runStatusFor, startJobRun } from "./run-log";
 import { runDataAudit } from "@/lib/ops/data-audit";
 import { runCommerceCollect, runCommerceDirectCrawl, runCommerceDiscover, runDealPriceRecheck, runMultiBrandCrawl } from "@/lib/commerce/pipeline";
-import { runFeedicoSync } from "@/lib/commerce/feedico";
 import { runLinkValidation } from "@/lib/commerce/link-check";
 import { runOfficialVerify } from "@/lib/commerce/official";
 import { runClassifyDeals } from "@/lib/commerce/classify";
@@ -113,16 +111,13 @@ export const JOBS = {
     },
     locked: true,
   },
-  // Also applies the configured affiliate provider to offers (lib/affiliate/apply.ts; a no-op revert-to-plain when none is configured),
-  // and expires coupons whose stated date has passed (DB bookkeeping only; a public page already hides
-  // an expired code by its stated date regardless of this column, lib/commerce/deal-status.ts).
+  // Also applies the configured affiliate provider to offers (lib/affiliate/apply.ts; a no-op revert-to-plain when none is configured).
   "commerce-collect": {
     lockTtlMs: 20 * 60_000,
     run: async (trigger: string) => {
       const collected = await runCommerceCollect(trigger);
-      const couponsExpired = await markExpiredCoupons();
       const affiliate = await runAffiliateLinks(trigger).catch((error: unknown) => ({ status: "ERROR", error: String(error).slice(0, 200) }));
-      return { ...collected, coupons: { expired: couponsExpired }, affiliate };
+      return { ...collected, affiliate };
     },
     locked: true,
   },
@@ -139,10 +134,6 @@ export const JOBS = {
   // of one call per brand. Admin-triggered only (no cron entry yet): run it from Admin → Commerce
   // once you've verified it against a few brands.
   "commerce-multibrand-crawl": { lockTtlMs: 20 * 60_000, run: (trigger: string) => runMultiBrandCrawl(trigger), locked: true },
-  // Feedico coupon feed (lib/commerce/feedico.ts): the only coupon source now (brand-site coupon
-  // crawling via Apify was removed); every brand; codes older than 14 days deactivated; current
-  // codes shown publicly as "Via Feedico".
-  "feedico-coupons": { lockTtlMs: 10 * 60_000, run: (trigger: string) => runFeedicoSync(trigger), locked: true },
   // Commerce verification: offer destination checks (robots.txt respected, ≤ COMMERCE_LINK_CHECKS_PER_RUN) and official-source status.
   "commerce-validate-links": { lockTtlMs: 10 * 60_000, run: (trigger: string) => runLinkValidation(trigger), locked: true },
   "commerce-official-verify": { lockTtlMs: 10 * 60_000, run: (trigger: string) => runOfficialVerify(trigger), locked: true },
@@ -182,7 +173,6 @@ export const JOB_SWITCHES: Partial<Record<string, SwitchKey[]>> = {
   "deal-price-recheck": ["commerce_engine"],
   "commerce-multibrand-crawl": ["commerce_engine"],
   "affiliate-links": ["commerce_engine"],
-  "feedico-coupons": ["commerce_engine"],
   "commerce-validate-links": ["commerce_engine"],
   "commerce-official-verify": ["commerce_engine"],
   "commerce-classify-deals": ["commerce_engine"],

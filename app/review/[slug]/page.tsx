@@ -13,10 +13,9 @@ import { categoryFallbackPhoto } from "@/lib/public/category-images";
 import { heroImage } from "@/lib/images/hero-image";
 import SponsoredSlot from "@/components/sponsored-slot";
 import { db } from "@/lib/db";
-import VerifiedCoupons from "@/components/verified-coupons";
 import { buildPageRenderModel, currentProductData, dedupeRetailerLinks, RENDER_MODEL_VERSION, type PageRenderModel } from "@/lib/pipeline/render-model";
 import { displayDate, displayNumber, displayText, displayUrl, NO_VERIFIED_PRICE } from "@/lib/public/display";
-import { commerceBrandIdForReview, freshOffersForReview, offerIsFresh, type PublicOffer } from "@/lib/public/offers";
+import { freshOffersForReview, offerIsFresh, type PublicOffer } from "@/lib/public/offers";
 import { brandPageEligible, latestByKind, relatedReviews } from "@/lib/public/queries";
 import { availabilityLabel, dateline, money, shortDate } from "@/lib/util/format";
 import { made4buyersCanonicalUrl, MADE4BUYERS_SITE_URL, MADE4BUYERS_SOURCE_NAME } from "@/lib/public/source-attribution";
@@ -157,7 +156,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ slug: s
   if (!page) notFound();
   const { review, model: m } = page;
   const isGuide = m.kind === "AI_GUIDE";
-  const [liveOffers, commerceBrandId, related, brand, guidesRaw, categoryPhoto] = await Promise.all([m.kind === "REVIEW" ? freshOffersForReview(review.id) : Promise.resolve([]), m.kind === "REVIEW" ? commerceBrandIdForReview(review.id, m.brand) : Promise.resolve(null), relatedReviews(review, 3), brandPageEligible(review.brandSlug), m.category ? latestByKind("AI_GUIDE", 4, m.category.slug) : Promise.resolve([]), categoryFallbackPhoto(m.category?.slug).catch(() => null)]);
+  const [liveOffers, related, brand, guidesRaw, categoryPhoto] = await Promise.all([m.kind === "REVIEW" ? freshOffersForReview(review.id) : Promise.resolve([]), relatedReviews(review, 3), brandPageEligible(review.brandSlug), m.category ? latestByKind("AI_GUIDE", 4, m.category.slug) : Promise.resolve([]), categoryFallbackPhoto(m.category?.slug).catch(() => null)]);
   const hero = heroImage(m.image, categoryPhoto);
   const guides = guidesRaw.filter((g) => g.id !== review.id).slice(0, 3);
   const crumbs: Crumb[] = [{ name: "Home", href: "/" }];
@@ -604,7 +603,6 @@ export default async function ReviewPage({ params }: { params: Promise<{ slug: s
                 <p className="small muted">Links go to the retailer or the maker&rsquo;s site.</p>
               </div>
             )}
-            {m.kind === "REVIEW" && (commerceBrandId || m.brand) && <VerifiedCoupons brandId={commerceBrandId} merchant={commerceBrandId ? null : m.brand} />}
             <p className="disclosure">
               {offers.some((o) => o.affiliated) ? "Made4Buyers may earn a commission from purchases made through some links on this page." : "Links to sellers are plain links; we earn nothing from them."} <Link href="/disclosure">Affiliate disclosure</Link>
             </p>

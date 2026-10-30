@@ -13,7 +13,7 @@ export const POST = adminAction("/admin/data-audit", async ({ ctx }) => {
     const result = (await runJob("data-audit", `admin:${ctx.actor}`)) as DataAuditResult;
     await audit(ctx, { action: "job.run.data-audit", entityType: "job", entityId: "data-audit", metadata: { counts: result.counts, fixed: result.fixed, totalFlagged: result.totalFlagged } });
     return {
-      ok: `Audit finished: ${result.totalFlagged} flagged; fixed ${result.fixed.offersMarkedStale} stale offer(s) and ${result.fixed.couponsMarkedExpired} expired coupon(s).`,
+      ok: `Audit finished: ${result.totalFlagged} flagged; fixed ${result.fixed.offersMarkedStale} stale offer(s).`,
       json: { ok: true, result },
     };
   } catch (error) {

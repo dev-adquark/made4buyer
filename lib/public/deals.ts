@@ -1,9 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { unstable_cache } from "next/cache";
-import { feedMerchantCoupons, verifiedCouponsForBrands } from "@/lib/commerce/coupons";
-import { classifyOffers, computeSaving, COUPON_TIER_LABEL, couponMaxAgeDays, couponSourceTier, nonUsFeedMarket, onOfficialDomain, validUntilMs, type DealCandidate, type DealProductInput, type OfferDealVerdict, type OfficialReference } from "@/lib/commerce/deal-status";
+import { classifyOffers, computeSaving, onOfficialDomain, validUntilMs, type DealCandidate, type DealProductInput, type OfferDealVerdict, type OfficialReference } from "@/lib/commerce/deal-status";
 import { HIDDEN_LINK_STATUSES } from "@/lib/commerce/link-check";
-import { config } from "@/lib/config";
 import { db } from "@/lib/db";
 import { categoryCardImage, type DealCardImage } from "@/lib/images/deal-card-image";
 import { loadDealCardImages } from "@/lib/images/deal-card-images";
@@ -12,13 +10,12 @@ import { log } from "@/lib/log";
 import { registrableDomain } from "@/lib/net/ip";
 import { validateOutboundUrl } from "@/lib/net/safe-fetch";
 import { allCategoryPhotos, categoryPhotoSrc } from "./category-images";
-import { displayDate, displayPrice, displayText, displayUrl } from "./display";
+import { displayPrice, displayText, displayUrl } from "./display";
 import { freshOfferWhere, offerDomain, offerLinkKey, offerUrl, priceMaxAgeMs } from "./offers";
 
 /**
- * Deals: only official, verified data observed by the commerce engine. Whether an offer or a code is
- * a deal is decided by ONE place, lib/commerce/deal-status.ts (offerDealStatus / classifyOffers /
- * couponDealStatus); this module loads the rows, asks it, and shapes the ACTIVE ones for display.
+ * Deals: only official, verified data observed by the commerce engine. Whether an offer is
+ * a deal is decided by ONE place, lib/commerce/deal-status.ts (offerDealStatus / classifyOffers); this module loads the rows, asks it, and shapes the ACTIVE ones for display.
  *
  * A PRICE DROP is an ACTIVE offer: an official-domain page (or a known retailer's page for a product
  * confirmed on the official site), USD, observed within PRODUCT_PRICE_MAX_AGE_HOURS (48 h), link not
@@ -28,15 +25,10 @@ import { freshOfferWhere, offerDomain, offerLinkKey, offerUrl, priceMaxAgeMs } f
  * those two stated values (amount floored to the cent, percent floored to a whole number).
  * "Official <Brand> store price" only when the seller is the MANUFACTURER on the brand's own domain.
  *
- * A PROMO CODE is a public code (publicCoupons() in deal-status.ts, via verifiedCouponsForBrands):
- * VERIFIED on the brand's own official site or store, started, unexpired, verified within the last
- * COMMERCE_COUPON_MAX_AGE_DAYS (7) days, not a duplicate and not contradicted by another official
- * page, with the offer text exactly as stated.
- *
  * A CURRENT PRICE ("Recently verified") is an offer that passes every price-drop rule except that its
  * page states no previous price: a real, recently checked price, never presented as a discount.
  *
- * Each offer appears once (classifyOffers' dedup); each code once per brand. Products need not be
+ * Each offer appears once (classifyOffers' dedup). Products need not be
  * reviewed on Made4Buyers; when one is, the deal links to its published review.
  */
 
@@ -46,7 +38,6 @@ export const DEALS_TAG = "deals";
 export const DEALS_REVALIDATE_SECONDS = 1800;
 export const DEAL_CURRENCY = "USD";
 export const MAX_PRICE_DROPS = 120;
-export const MAX_PROMO_CODES = 1000;
 export const MAX_CURRENT_PRICES = 60;
 
 export type PriceDrop = {
@@ -97,35 +88,10 @@ export type PriceDrop = {
   image: DealCardImage;
 };
 
-export type PromoCode = {
-  id: string;
-  brandName: string;
-  brandSlug: string;
-  categories: string[];
-  code: string;
-  discount: string | null;
-  eligibility: string | null;
-  restrictions: string | null;
-  expiresAt: string | null;
-  lastVerifiedAt: string | null;
-  sourceUrl: string | null;
-  /** "View offer" destination: the brand's official promotions page (a feed code: the brand's own website). */
-  useUrl: string | null;
-  source: string;
-  /** "Official brand site" (tier 1), "Official brand store" (tier 2) or "Affiliate feed (Feedico)" (tier 5). */
-  verifiedVia: string;
-  /** A code from the Feedico affiliate feed: listed by Feedico, not verified on the brand's own page. */
-  viaFeed?: boolean;
-  /** When we last confirmed it: lastVerifiedAt (official) or the Feedico sync that listed it (feed). */
-  checkedAt?: string | null;
-  /** Registrable domain of the page that publishes the code (the seller filter). */
-  sellerDomain: string | null;
-};
-
 /** A recently verified current price with no stated previous price: a price, not a deal. */
 export type CurrentPrice = Omit<PriceDrop, "listPrice" | "listPriceLabel" | "listPriceText" | "saving" | "savingText" | "savingPercent" | "validUntil">;
 
-export type OfficialDeals = { drops: PriceDrop[]; codes: PromoCode[]; checkedAt: string | null };
+export type OfficialDeals = { drops: PriceDrop[]; checkedAt: string | null };
 
 function domainOf(url: string | null | undefined): string | null {
   if (!url) return null;
@@ -313,61 +279,6 @@ async function cardImagesFor(items: ClassifiedOffer[]): Promise<Map<string, Deal
   });
 }
 
-export async function loadPromoCodes(now = new Date()): Promise<PromoCode[]> {
-  const brands = await db.commerceBrand.findMany({ where: { enabled: true }, select: { id: true, name: true, slug: true, categories: true, officialDomain: true, officialStoreUrl: true }, orderBy: [{ priority: "asc" }, { name: "asc" }] });
-  // One query for every brand (a query per brand exhausted the connection pool with 100 brands); the rows are already public (publicCoupons).
-  const byBrand = await verifiedCouponsForBrands(brands.map((b) => b.id), now, MAX_PROMO_CODES);
-  const out: PromoCode[] = [];
-  for (const b of brands) for (const c of byBrand.get(b.id) ?? []) {
-    const code = toPromoCode(c, b);
-    if (code) out.push(code);
-  }
-  // Every other merchant in the Feedico catalogue (no brand in the registry).
-  for (const c of await feedMerchantCoupons(now).catch(() => [])) {
-    const code = toPromoCode(c, c.merchantBrand);
-    if (code) out.push(code);
-  }
-  return out.sort((a, b) => Number(Boolean(a.viaFeed)) - Number(Boolean(b.viaFeed)) || Date.parse(b.checkedAt ?? "0") - Date.parse(a.checkedAt ?? "0")).slice(0, MAX_PROMO_CODES);
-}
-
-type PromoBrand = { name: string; slug: string; categories: string[]; officialDomain: string; officialStoreUrl: string | null };
-type PromoRow = { id: string; code: string; discount: string | null; eligibility: string | null; restrictions: string | null; expiresAt: Date | null; lastVerifiedAt: Date | null; sourceUrl: string; merchantUrl?: string | null; observedAt?: Date | null; title?: string | null; description?: string | null; merchant?: string | null };
-
-/** Pure: a public coupon row (already passed publicCoupons) → the display shape. Null when a required field is unusable. */
-export function toPromoCode(c: PromoRow, b: PromoBrand): PromoCode | null {
-  const brandName = displayText(b.name);
-  const code = displayText(c.code);
-  const tier = couponSourceTier(c.sourceUrl, b);
-  const feed = tier === 5;
-  if (!brandName || !code || (tier !== 1 && tier !== 2 && !feed)) return null;
-  // US coupons only: a feed code for another country's storefront, programme or currency is not shown.
-  if (feed && nonUsFeedMarket(c.merchantUrl, [c.title, c.description, c.discount].filter(Boolean).join(" "), c.merchant ?? b.name)) return null;
-  // A feed code's stored source is the Feedico API: never shown or linked; "View offer" goes to the brand's own website.
-  const sourceUrl = feed ? null : displayUrl(c.sourceUrl);
-  const target = feed ? displayUrl(c.merchantUrl ?? null) : sourceUrl;
-  const useUrl = target && validateOutboundUrl(target, { standardPortsOnly: true }).url && onOfficialDomain(target, b) ? target : null;
-  const lastVerifiedAt = feed ? null : (displayDate(c.lastVerifiedAt)?.toISOString() ?? null);
-  return {
-    id: c.id,
-    brandName,
-    brandSlug: b.slug,
-    categories: b.categories,
-    code,
-    discount: displayText(c.discount),
-    eligibility: displayText(c.eligibility),
-    restrictions: displayText(c.restrictions),
-    expiresAt: displayDate(c.expiresAt)?.toISOString() ?? null,
-    lastVerifiedAt,
-    sourceUrl,
-    useUrl,
-    source: feed ? "Made4Buyers" : `${domainOf(sourceUrl) ?? b.officialDomain} (official site)`,
-    verifiedVia: feed ? "Made4Buyers" : COUPON_TIER_LABEL[tier],
-    sellerDomain: domainOf(feed ? useUrl : sourceUrl),
-    ...(feed ? { viaFeed: true } : {}),
-    checkedAt: feed ? (displayDate(c.observedAt ?? null)?.toISOString() ?? null) : lastVerifiedAt,
-  };
-}
-
 /** Pure: classified offers → current prices (every price-drop rule passed except a stated previous price), one per product and seller, newest first. */
 export function toCurrentPrices(items: ClassifiedOffer[], reviews: Map<string, { slug: string; title: string }>, images: Map<string, DealCardImage> = new Map()): CurrentPrice[] {
   const out: CurrentPrice[] = [];
@@ -447,20 +358,19 @@ export async function recentlyVerifiedPrices(now = Date.now()): Promise<CurrentP
   return rows.filter((p) => now - Date.parse(p.observedAt) <= maxAge);
 }
 
-/** Price drops and promo codes, uncached (tests, admin). */
+/** Price drops, uncached (tests, admin). */
 export async function loadOfficialDeals(now = Date.now()): Promise<OfficialDeals> {
-  const [drops, codes] = await Promise.all([loadPriceDrops(now), loadPromoCodes(new Date(now))]);
-  const times = [...drops.map((d) => Date.parse(d.observedAt)), ...codes.map((c) => Date.parse(c.checkedAt ?? c.lastVerifiedAt ?? ""))].filter(Number.isFinite);
-  return { drops, codes, checkedAt: times.length ? new Date(Math.max(...times)).toISOString() : null };
+  const drops = await loadPriceDrops(now);
+  const times = drops.map((d) => Date.parse(d.observedAt)).filter(Number.isFinite);
+  return { drops, checkedAt: times.length ? new Date(Math.max(...times)).toISOString() : null };
 }
 
-const cachedDeals = unstable_cache(() => loadOfficialDeals(), ["official-deals-v4"], { revalidate: DEALS_REVALIDATE_SECONDS, tags: [DEALS_TAG] });
+const cachedDeals = unstable_cache(() => loadOfficialDeals(), ["official-deals-v5"], { revalidate: DEALS_REVALIDATE_SECONDS, tags: [DEALS_TAG] });
 
 /**
  * Cached for pages (data cache, tag "deals", 30 minutes). The cache stores JSON, so time-based rules
- * are re-applied on read: a drop that aged past the price window or whose stated end passed, and a
- * code whose stated expiry passed or whose last verification left the coupon window, since it was
- * cached are dropped.
+ * are re-applied on read: a drop that aged past the price window or whose stated end passed since it was
+ * cached is dropped.
  */
 export async function officialDeals(now = Date.now()): Promise<OfficialDeals> {
   let deals: OfficialDeals;
@@ -471,16 +381,9 @@ export async function officialDeals(now = Date.now()): Promise<OfficialDeals> {
     deals = await loadOfficialDeals(now);
   }
   const maxAge = priceMaxAgeMs();
-  const couponWindow = couponMaxAgeDays() * 86_400_000;
-  const feedWindow = config.feedico.maxFeedAgeDays() * 86_400_000;
   return {
     ...deals,
     drops: deals.drops.filter((d) => now - Date.parse(d.observedAt) <= maxAge && (!d.validUntil || validUntilMs(d.validUntil) >= now)),
-    codes: deals.codes.filter((c) => {
-      if (c.expiresAt && Date.parse(c.expiresAt) <= now) return false;
-      const checked = c.viaFeed ? c.checkedAt : c.lastVerifiedAt;
-      return Boolean(checked) && now - Date.parse(checked!) <= (c.viaFeed ? feedWindow : couponWindow);
-    }),
   };
 }
 

@@ -29,14 +29,13 @@ export default async function Overview({ searchParams }: { searchParams: SearchP
   const now = new Date();
   const day = new Date(now.getTime() - 86_400_000);
   const week = new Date(now.getTime() - 7 * 86_400_000);
-  const [publishedToday, freshToday, heldWeek, ktbWeek, apifyDay, failedRuns, withCoupon, sources] = await Promise.all([
+  const [publishedToday, freshToday, heldWeek, ktbWeek, apifyDay, failedRuns, sources] = await Promise.all([
     db.normalizedReview.count({ where: { status: "PUBLISHED", publishedAt: { gte: day } } }),
     db.contentItem.count({ where: { freshnessStatus: "FRESH", freshnessCheckedAt: { gte: day } } }),
     db.contentItem.count({ where: { freshnessStatus: { in: ["STALE", "UNKNOWN", "INVALID_DATE"] }, freshnessCheckedAt: { gte: week } } }),
     db.automationSlot.groupBy({ by: ["status"], where: { updatedAt: { gte: week } }, _count: { _all: true } }),
     db.apifyRun.groupBy({ by: ["status"], where: { startedAt: { gte: day } }, _count: { _all: true } }),
     Promise.all([db.revalidationRun.count({ where: { startedAt: { gte: day }, status: { in: ["FAILED", "COMPLETED_WITH_ERRORS"] } } }), db.ingestionRun.count({ where: { startedAt: { gte: day }, status: "FAILED" } })]).then(([a, b]) => a + b),
-    db.commerceCoupon.count({ where: { status: "VERIFIED", OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] } }),
     db.reviewSource.findMany({ where: { enabled: true }, select: { pausedUntil: true, consecutiveStale: true, consecutiveFailures: true } }),
   ]);
   const ktb = (st: string) => ktbWeek.find((r) => r.status === st)?._count._all ?? 0;
@@ -69,7 +68,6 @@ export default async function Overview({ searchParams }: { searchParams: SearchP
         <Stat label="Keyword-to-Blog slots (7 d)" value={`${ktb("PUBLISHED")} published`} note={`${ktb("BLOCKED")} blocked, ${ktb("FAILED") + ktb("RETRYING")} failed/retrying`} />
         <Stat label="Apify runs (24 h)" value={apifyTotal} note={`${apifyFailed} failed`} />
         <Stat label="Failed job runs (24 h)" value={failedRuns} />
-        <Stat label="Verified brand codes" value={withCoupon} note="first-party promo codes from official brand sites, unexpired" />
         <Stat label="Sources" value={`${sources.length - pausedSources - degradedSources} healthy`} note={`${degradedSources} degraded, ${pausedSources} paused`} />
       </div>
       <div className="stats">

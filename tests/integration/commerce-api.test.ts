@@ -26,7 +26,6 @@ vi.mock("@/lib/commerce/pipeline", async (importOriginal) => ({
   startBrandRun: vi.fn(async (brand: { slug: string }) => ({ status: "STARTED", runId: "run-stub", brand: brand.slug, urls: 3, recheck: 1, discovery: "OK" })),
 }));
 
-import { GET as getCoupons } from "@/app/api/commerce/coupons/route";
 import { GET as getDeals } from "@/app/api/commerce/deals/route";
 import { GET as getProducts } from "@/app/api/commerce/products/route";
 import { GET as getRuns } from "@/app/api/commerce/runs/route";
@@ -79,9 +78,7 @@ async function seedDeals() {
   const noList = await offer({ destinationUrl: "https://frame.work/products/laptop12-b", price: 1099 });
   const stale = await offer({ destinationUrl: "https://frame.work/products/laptop12-c", price: 699, listPrice: 999, observedAt: new Date(Date.now() - 72 * HOUR) });
   const broken = await offer({ destinationUrl: "https://frame.work/products/laptop12-d", price: 749, listPrice: 999, linkStatus: "BROKEN" });
-  const code = await db.commerceCoupon.create({ data: { brandId: brand.id, merchant: "Framework", code: "FALL25", discount: "$25 off", sourceUrl: "https://frame.work/promotions", status: "VERIFIED", observedAt: new Date(), lastVerifiedAt: new Date(Date.now() - HOUR) } });
-  const unverified = await db.commerceCoupon.create({ data: { brandId: brand.id, merchant: "Framework", code: "FAKE20", sourceUrl: "https://frame.work/promo-b", status: "UNVERIFIED", observedAt: new Date() } });
-  return { brand, product, active, noList, stale, broken, code, unverified };
+  return { brand, product, active, noList, stale, broken };
 }
 
 const run = (data: Record<string, unknown> = {}) => db.commerceRun.create({ data: { purpose: "PRODUCT", actorId: "apify/web-scraper", trigger: "test", status: "COLLECTED", ...data } });
@@ -89,7 +86,7 @@ const run = (data: Record<string, unknown> = {}) => db.commerceRun.create({ data
 // ── Public deals endpoint ───────────────────────────────────────────────────
 
 describe("GET /api/commerce/deals (public)", () => {
-  it("returns only ACTIVE deals and codes, with no internal fields, CDN-cacheable", async () => {
+  it("returns only ACTIVE deals, with no internal fields, CDN-cacheable", async () => {
     const s = await seedDeals();
     const res = await get(getDeals, "/api/commerce/deals", { "x-forwarded-for": "198.51.100.1" });
     expect(res.status).toBe(200);
@@ -97,11 +94,10 @@ describe("GET /api/commerce/deals (public)", () => {
     const body = await res.json();
     expect(body.priceDrops).toHaveLength(1);
     expect(body.priceDrops[0]).toMatchObject({ productName: "Framework Laptop 12", price: 799, listPrice: 999, listPriceLabel: "Regular price", saving: 200, savingPercent: 20, currency: "USD", official: true });
-    expect(body.promoCodes.map((c: { code: string }) => c.code)).toEqual(["FALL25"]);
 
     const text = JSON.stringify(body);
-    for (const internal of [s.active.id, s.noList.id, s.stale.id, s.broken.id, s.code.id, s.unverified.id, s.product.id, s.brand.id, "raw-internal-1", "internal-provider"]) expect(text).not.toContain(internal);
-    for (const key of ['"id"', "dealStatus", "linkStatus", "sourceRawId", "affiliateProvider", "affiliateStatus", "identityStatus", "productEntityId", "FAKE20"]) expect(text).not.toContain(key);
+    for (const internal of [s.active.id, s.noList.id, s.stale.id, s.broken.id, s.product.id, s.brand.id, "raw-internal-1", "internal-provider"]) expect(text).not.toContain(internal);
+    for (const key of ['"id"', "dealStatus", "linkStatus", "sourceRawId", "affiliateProvider", "affiliateStatus", "identityStatus", "productEntityId"]) expect(text).not.toContain(key);
   });
 
   it("is rate-limited per IP", async () => {
@@ -119,7 +115,7 @@ describe("GET /api/commerce/deals (public)", () => {
 
 describe("admin read endpoints", () => {
   it("answer 401 JSON without a session (and with a forged cookie), never cached", async () => {
-    for (const h of [getRuns, getProducts, getCoupons]) {
+    for (const h of [getRuns, getProducts]) {
       const res = await get(h, "/api/commerce/x");
       expect(res.status).toBe(401);
       expect(res.headers.get("cache-control")).toContain("no-store");
@@ -134,22 +130,20 @@ describe("admin read endpoints", () => {
     const brand = await db.commerceBrand.create({ data: { name: "Acme", slug: "acme", officialDomain: "www.acme.com", categories: ["audio"] } });
     const r1 = await run({ brandId: brand.id, startedAt: new Date(Date.now() - 3 * HOUR), finishedAt: new Date(Date.now() - 3 * HOUR + 90_000), usageUsd: 0.12, computeUnits: 0.05, errors: [{ url: "https://www.acme.com/p/9", code: "NOT_EXTRACTED", reason: "no product data" }] });
     await run({ startedAt: new Date(Date.now() - 2 * HOUR), status: "FAILED" });
-    await run({ startedAt: new Date(Date.now() - HOUR), purpose: "COUPON" });
-    // r1's raw records source a product, a deal offer, a plain offer and a coupon.
+    await run({ startedAt: new Date(Date.now() - HOUR) });
+    // r1's raw records source a product, a deal offer and a plain offer.
     const raw1 = await db.commerceRawRecord.create({ data: { runId: r1.id, url: "https://www.acme.com/p/1", purpose: "PRODUCT", payload: { x: 1 }, contentHash: "h1" } });
-    const raw2 = await db.commerceRawRecord.create({ data: { runId: r1.id, url: "https://www.acme.com/offers", purpose: "COUPON", payload: { x: 2 }, contentHash: "h2" } });
     const p = await db.commerceProduct.create({ data: { canonicalUrl: "https://www.acme.com/p/1", name: "Acme One", brandId: brand.id, observedAt: new Date(), lastRawId: raw1.id } });
     await db.commerceOffer.create({ data: { productId: p.id, seller: "Acme", sellerType: "MANUFACTURER", destinationUrl: "https://www.acme.com/p/1", price: 80, listPrice: 100, currency: "USD", observedAt: new Date(), sourceRawId: raw1.id } });
     await db.commerceOffer.create({ data: { productId: p.id, seller: "Acme", sellerType: "MANUFACTURER", destinationUrl: "https://www.acme.com/p/1?v=2", price: 100, currency: "USD", observedAt: new Date(), sourceRawId: raw1.id } });
-    await db.commerceCoupon.create({ data: { brandId: brand.id, merchant: "Acme", code: "A10", sourceUrl: "https://www.acme.com/offers", observedAt: new Date(), sourceRawId: raw2.id } });
 
-    let res = await get(getRuns, "/api/commerce/runs?limit=2&page=2");
+    const res = await get(getRuns, "/api/commerce/runs?limit=2&page=2");
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toContain("no-store");
     let body = await res.json();
     expect(body).toMatchObject({ page: 2, limit: 2, total: 3, pages: 2 });
     expect(body.items).toHaveLength(1);
-    expect(body.items[0]).toMatchObject({ id: r1.id, brand: { slug: "acme", name: "Acme" }, found: { products: 1, deals: 1, coupons: 1 }, usageUsd: 0.12, computeUnits: 0.05, durationMs: 90_000, errors: { count: 1, codes: [{ code: "NOT_EXTRACTED", count: 1 }] } });
+    expect(body.items[0]).toMatchObject({ id: r1.id, brand: { slug: "acme", name: "Acme" }, found: { products: 1, deals: 1 }, usageUsd: 0.12, computeUnits: 0.05, durationMs: 90_000, errors: { count: 1, codes: [{ code: "NOT_EXTRACTED", count: 1 }] } });
 
     body = await (await get(getRuns, "/api/commerce/runs?limit=1000&page=-4")).json();
     expect(body).toMatchObject({ page: 1, limit: 100, total: 3 });
@@ -162,26 +156,18 @@ describe("admin read endpoints", () => {
     // A brand filter is a slug, never a URL or anything else: garbage is ignored, not interpolated.
     body = await (await get(getRuns, `/api/commerce/runs?brand=${encodeURIComponent("https://evil.example/")}`)).json();
     expect(body.total).toBe(3);
-    res = await get(getRuns, "/api/commerce/runs?purpose=COUPON");
-    expect((await res.json()).total).toBe(1);
   });
 
-  it("list products and coupons with filters and paging", async () => {
+  it("list products with filters and paging", async () => {
     await signIn();
     const s = await seedDeals();
     await db.commerceOffer.update({ where: { id: s.active.id }, data: { dealStatus: "ACTIVE", dealStatusReasons: [], dealStatusAt: new Date() } });
-    let body = await (await get(getProducts, "/api/commerce/products?brand=framework&limit=5")).json();
+    const body = await (await get(getProducts, "/api/commerce/products?brand=framework&limit=5")).json();
     expect(body).toMatchObject({ page: 1, limit: 5, total: 1 });
     expect(body.items[0]).toMatchObject({ name: "Framework Laptop 12", brand: { slug: "framework" }, offerCount: 4, officialStatus: null });
     expect(body.items[0]).not.toHaveProperty("data");
     expect((await (await get(getProducts, "/api/commerce/products?status=MATCHED")).json()).total).toBe(0);
     expect((await (await get(getProducts, "/api/commerce/products?brand=nobody")).json()).total).toBe(0);
-
-    body = await (await get(getCoupons, "/api/commerce/coupons?status=VERIFIED")).json();
-    expect(body.items.map((c: { code: string }) => c.code)).toEqual(["FALL25"]);
-    body = await (await get(getCoupons, "/api/commerce/coupons?limit=1&page=2")).json();
-    expect(body).toMatchObject({ total: 2, pages: 2 });
-    expect(body.items).toHaveLength(1);
   });
 });
 
@@ -229,9 +215,6 @@ describe("admin action endpoints", () => {
       expect(log).toMatchObject({ actor: ADMIN, entityType: "job", entityId: job });
     }
     expect(await db.jobRun.count()).toBe(2);
-    // Coupons have no verify scope any more (brand-site crawling was removed).
-    expect((await post(postVerify, "/api/commerce/verify", { scope: "coupons" })).status).toBe(400);
-
     // Deal classification: the job the classifier registers; unavailable until it exists.
     const deals = await post(postVerify, "/api/commerce/verify", { scope: "deals" });
     if (isJobName("commerce-classify-deals")) expect([200, 422, 409]).toContain(deals.status);
@@ -286,12 +269,12 @@ describe("admin action endpoints", () => {
     expect(vi.mocked(startBrandRun)).toHaveBeenCalledTimes(1);
   });
 
-  it("apify/run refuses a disabled brand and an unknown purpose (COUPON: brand-site coupon crawling was removed)", async () => {
+  it("apify/run refuses a disabled brand and an unknown purpose", async () => {
     await signIn();
     await db.commerceBrand.create({ data: { name: "Off", slug: "off", officialDomain: "www.off.com", categories: ["audio"], enabled: false } });
     await db.commerceBrand.create({ data: { name: "On", slug: "on", officialDomain: "www.on.com", categories: ["audio"] } });
     expect((await post(postRun, "/api/commerce/apify/run", { brand: "off" })).status).toBe(422);
-    expect((await post(postRun, "/api/commerce/apify/run", { brand: "on", purpose: "COUPON" })).status).toBe(400);
+    expect((await post(postRun, "/api/commerce/apify/run", { brand: "on", purpose: "SCRAPE_EVERYTHING" })).status).toBe(400);
     expect(vi.mocked(startBrandRun)).not.toHaveBeenCalled();
   });
 

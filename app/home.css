@@ -71,14 +71,6 @@
 .home .hd-cta .btn { min-height: 36px; }
 .home .hd-aff { font: 11px/1.2 var(--f-mono); color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
 
-/* ── Compact coupon card (components/home-coupon-card.tsx) ── */
-.home .hc-card { display: flex; flex-direction: column; gap: 6px; height: 100%; min-width: 0; padding: 12px; background: var(--sheet); border: 1px dashed var(--ink); }
-.home .hc-offer { margin: 0; font: 700 17px/1.25 var(--f-ui); color: var(--ok); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.home .hc-code { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.home .hc-code code { max-width: 100%; padding: 5px 8px; border: 1px dashed var(--ink); font: 800 16px/1.1 var(--f-mono); letter-spacing: 0.06em; overflow-wrap: anywhere; user-select: all; }
-.home .hc-code .dc-copy { min-height: 34px; }
-.home .hc-exp { font: 12px/1.3 var(--f-mono); color: var(--muted); }
-
 /* ── Category tiles ── */
 .home-cats { --rail-col: calc((100% - var(--home-gap)) / 2.3); }
 @media (min-width: 600px) { .home-cats { --rail-col: calc((100% - 3 * var(--home-gap)) / 4.3); } }

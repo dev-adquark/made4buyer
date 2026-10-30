@@ -4,11 +4,11 @@ import { log } from "@/lib/log";
 import { persistPageRenderModel } from "@/lib/pipeline/render-model";
 import { revalidateReviewPaths } from "@/lib/pipeline/revalidate-paths";
 
-/** Cache tag of the public Deals section (built from CommerceOffer price/listPrice and coupons). */
+/** Cache tag of the public Deals section (built from CommerceOffer price/listPrice). */
 export const DEALS_TAG = "deals";
 
 /**
- * After a job changed a public offer or coupon: purge the Deals tag, product pages and the published
+ * After a job changed a public offer: purge the Deals tag, product pages and the published
  * reviews of the touched products so the site updates without a deploy. Outside a Next.js request
  * context (tests, scripts) revalidation is unavailable and is skipped; ISR then refreshes on its own.
  */

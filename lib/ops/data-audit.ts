@@ -1,15 +1,13 @@
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { couponMaxAgeDays } from "@/lib/commerce/coupons";
 import { normalizeDestinationUrl } from "@/lib/commerce/urls";
 import { maxAgeMs } from "@/lib/products/facts";
 import { audit, SYSTEM_ACTOR, type AuditContext } from "@/lib/security/audit";
 
 /**
  * Data-integrity audit of published content and commerce data. Every check is a query against
- * stored data. The only writes are two safe, audited status corrections:
+ * stored data. The only writes are one safe, audited status correction:
  *   - FRESH offers older than PRODUCT_PRICE_MAX_AGE_HOURS (default 48 h) → STALE
- *   - VERIFIED coupons whose stated expiry has passed → EXPIRED
  * Nothing is ever deleted, no article is rewritten and no value is filled in.
  */
 
@@ -34,19 +32,11 @@ type Check = {
 };
 
 const MAX_SCAN = 20_000;
-const LIVE_COUPON_STATUSES = ["VERIFIED", "UNVERIFIED", "CONFLICTING", "UNKNOWN"];
 
 const publicProduct: Prisma.ProductEntityWhereInput = { content: { some: { review: { status: "PUBLISHED" } } } };
 
 function staleOfferWhere(c: Ctx): Prisma.CommerceOfferWhereInput {
   return { status: "FRESH", observedAt: { lt: new Date(c.now.getTime() - maxAgeMs("HIGH")) } };
-}
-function expiredCouponWhere(c: Ctx): Prisma.CommerceCouponWhereInput {
-  return { status: "VERIFIED", expiresAt: { lt: c.now } };
-}
-function unseenCouponWhere(c: Ctx): Prisma.CommerceCouponWhereInput {
-  const since = new Date(c.now.getTime() - couponMaxAgeDays() * 86_400_000);
-  return { status: "VERIFIED", OR: [{ lastVerifiedAt: null }, { lastVerifiedAt: { lt: since } }], AND: [{ OR: [{ expiresAt: null }, { expiresAt: { gte: c.now } }] }] };
 }
 const brokenOfferWhere: Prisma.CommerceOfferWhereInput = { linkStatus: { in: ["BROKEN", "OFF_SITE", "UNREACHABLE"] } };
 const missingHeroWhere: Prisma.NormalizedReviewWhereInput = {
@@ -67,7 +57,6 @@ const imageNoSourceWhere: Prisma.ImageAssetWhereInput = {
 const productHref = (id: string) => `/admin/products?id=${encodeURIComponent(id)}`;
 const reviewHref = (id: string) => `/admin/reviews/${encodeURIComponent(id)}`;
 const commerceProductHref = (id: string) => `/admin/commerce/products?id=${encodeURIComponent(id)}`;
-const couponsHref = "/admin/commerce/coupons";
 const skip = (page: number, size: number) => (Math.max(1, page) - 1) * size;
 
 function factRow(f: { id: string; field: string; source: string; sourceName: string; observedAt: Date; entity: { id: string; name: string } }): AuditRow {
@@ -79,11 +68,6 @@ function offerRow(o: { id: string; seller: string; price: number | null; currenc
   return { id: o.id, title: `${o.product.name} · ${o.seller}`, detail: `${o.price ?? "no price"} ${o.currency ?? ""} · ${o.destinationUrl} · ${extra}`.replace(/\s+/g, " "), href: commerceProductHref(o.product.id), at: o.observedAt };
 }
 const offerSelect = { id: true, seller: true, price: true, currency: true, destinationUrl: true, status: true, linkStatus: true, observedAt: true, product: { select: { id: true, name: true } } } as const;
-
-function couponRow(c: { id: string; merchant: string; code: string; status: string; expiresAt: Date | null; lastVerifiedAt: Date | null; sourceUrl: string }, extra: string): AuditRow {
-  return { id: c.id, title: `${c.merchant} · ${c.code}`, detail: `${c.status} · ${extra} · ${c.sourceUrl}`, href: couponsHref, at: c.lastVerifiedAt };
-}
-const couponSelect = { id: true, merchant: true, code: true, status: true, expiresAt: true, lastVerifiedAt: true, sourceUrl: true } as const;
 
 // ── Group-based checks (duplicates, JSON) — computed in full, then paged ─────
 
@@ -134,17 +118,6 @@ async function duplicateReviewGroups(by: "title" | "content"): Promise<Group[]> 
           FROM "normalized_reviews" WHERE status = 'PUBLISHED' AND length(btrim(body)) > 0
           GROUP BY 1 HAVING count(*) > 1 ORDER BY 1 LIMIT ${MAX_SCAN}`;
   return rows.map((r) => ({ key: r.key, rows: r.ids.map((id, i) => ({ id, title: r.titles[i], detail: `/${r.slugs[i]}`, href: reviewHref(id) })) }));
-}
-
-async function duplicateCouponGroups(): Promise<Group[]> {
-  const rows = await db.$queryRaw<Array<{ key: string; ids: string[] }>>`
-    SELECT lower(btrim(merchant)) || ' · ' || upper(btrim(code)) AS key, array_agg(id ORDER BY "createdAt") AS ids
-    FROM "commerce_coupons" WHERE status = ANY(${LIVE_COUPON_STATUSES})
-    GROUP BY lower(btrim(merchant)), upper(btrim(code)) HAVING count(*) > 1 ORDER BY 1 LIMIT ${MAX_SCAN}`;
-  if (!rows.length) return [];
-  const coupons = await db.commerceCoupon.findMany({ where: { id: { in: rows.flatMap((r) => r.ids) } }, select: couponSelect });
-  const byId = new Map(coupons.map((c) => [c.id, c]));
-  return rows.map((r) => ({ key: r.key, rows: r.ids.map((id) => byId.get(id)).filter((c): c is NonNullable<typeof c> => Boolean(c)).map((c) => couponRow(c, "same merchant and code")) }));
 }
 
 type OfficialRow = { id: string; name: string; officialStatus: string | null; officialUrl: string | null; manufacturerFact: boolean; manufacturerOffer: boolean };
@@ -223,25 +196,6 @@ export const CHECKS: Check[] = [
     list: async (c, page, size) => (await db.commerceOffer.findMany({ where: staleOfferWhere(c), select: offerSelect, orderBy: { observedAt: "asc" }, skip: skip(page, size), take: size })).map((o) => offerRow(o, `observed ${o.observedAt.toISOString()}`)),
   },
   {
-    key: "expired-verified-coupons",
-    category: "STALE",
-    label: "Coupons past their expiry still VERIFIED",
-    rule: "CommerceCoupon status VERIFIED with expiresAt in the past.",
-    unit: "coupons",
-    safeFix: "Marked EXPIRED (row kept).",
-    count: (c) => db.commerceCoupon.count({ where: expiredCouponWhere(c) }),
-    list: async (c, page, size) => (await db.commerceCoupon.findMany({ where: expiredCouponWhere(c), select: couponSelect, orderBy: { expiresAt: "asc" }, skip: skip(page, size), take: size })).map((x) => couponRow(x, `expired ${x.expiresAt?.toISOString() ?? ""}`)),
-  },
-  {
-    key: "unseen-verified-coupons",
-    category: "STALE",
-    label: "VERIFIED coupons not re-seen recently",
-    rule: "CommerceCoupon status VERIFIED, not expired, whose lastVerifiedAt is missing or older than COMMERCE_COUPON_MAX_AGE_DAYS (default 7). Not shown publicly; flagged only.",
-    unit: "coupons",
-    count: (c) => db.commerceCoupon.count({ where: unseenCouponWhere(c) }),
-    list: async (c, page, size) => (await db.commerceCoupon.findMany({ where: unseenCouponWhere(c), select: couponSelect, orderBy: { lastVerifiedAt: { sort: "asc", nulls: "first" } }, skip: skip(page, size), take: size })).map((x) => couponRow(x, x.lastVerifiedAt ? `last verified ${x.lastVerifiedAt.toISOString()}` : "never re-verified")),
-  },
-  {
     key: "conflicting-fact-fields",
     category: "CONFLICTING",
     label: "Products with conflicting fact fields",
@@ -249,15 +203,6 @@ export const CHECKS: Check[] = [
     unit: "products",
     count: async () => (await conflictingFactRows()).length,
     list: async (_c, page, size) => pageOf(await conflictingFactRows(), page, size).map((r) => ({ id: r.id, title: r.name, detail: `conflicting: ${r.fields.join(", ")}${r.public ? " · linked to published content" : ""}`, href: productHref(r.id) })),
-  },
-  {
-    key: "conflicting-coupons",
-    category: "CONFLICTING",
-    label: "Coupons marked CONFLICTING",
-    rule: "CommerceCoupon status CONFLICTING.",
-    unit: "coupons",
-    count: () => db.commerceCoupon.count({ where: { status: "CONFLICTING" } }),
-    list: async (_c, page, size) => (await db.commerceCoupon.findMany({ where: { status: "CONFLICTING" }, select: couponSelect, orderBy: { updatedAt: "desc" }, skip: skip(page, size), take: size })).map((x) => couponRow(x, "conflicting evidence")),
   },
   {
     key: "duplicate-offers",
@@ -290,14 +235,6 @@ export const CHECKS: Check[] = [
     rule: "CommerceProduct rows whose canonical URL is the same once tracking parameters, fragment, host case and trailing slash are ignored.",
     unit: "duplicate groups",
     ...groupCheck(duplicateCommerceProductGroups),
-  },
-  {
-    key: "duplicate-coupons",
-    category: "DUPLICATE",
-    label: "Coupons with the same merchant and code",
-    rule: "Live coupons (VERIFIED, UNVERIFIED, CONFLICTING, UNKNOWN) sharing merchant and code (case-insensitive), e.g. seen on two source pages.",
-    unit: "duplicate groups",
-    ...groupCheck(duplicateCouponGroups),
   },
   {
     key: "broken-offer-links",
@@ -386,7 +323,7 @@ export type DataAuditResult = {
   /** Counts found by each check before any fix was applied. */
   counts: Record<string, number>;
   /** Safe fixes applied (row counts). */
-  fixed: { offersMarkedStale: number; couponsMarkedExpired: number };
+  fixed: { offersMarkedStale: number };
   totalFlagged: number;
 };
 
@@ -400,26 +337,15 @@ async function fixStaleOffers(c: Ctx, actor: AuditContext): Promise<number> {
   return r.count;
 }
 
-/** Safe fix: VERIFIED coupons past their stated expiry → EXPIRED. Audited with the ids changed. */
-async function fixExpiredCoupons(c: Ctx, actor: AuditContext): Promise<number> {
-  const rows = await db.commerceCoupon.findMany({ where: expiredCouponWhere(c), select: { id: true }, take: MAX_SCAN });
-  if (!rows.length) return 0;
-  const ids = rows.map((r) => r.id);
-  const r = await db.commerceCoupon.updateMany({ where: { id: { in: ids }, ...expiredCouponWhere(c) }, data: { status: "EXPIRED" } });
-  await audit(actor, { action: "data_audit.fix.coupons_expired", entityType: "commerce_coupon", entityId: "bulk", before: { status: "VERIFIED" }, after: { status: "EXPIRED" }, metadata: { count: r.count, ids: ids.slice(0, 500) } });
-  return r.count;
-}
-
 export async function runDataAudit(trigger: string, opts: { now?: Date; fix?: boolean } = {}): Promise<DataAuditResult> {
   const started = new Date();
   const c = { now: opts.now ?? started };
   const counts: Record<string, number> = {};
   for (const check of CHECKS) counts[check.key] = await check.count(c);
   const actor: AuditContext = trigger.startsWith("admin:") ? { actor: trigger.slice(6) } : { ...SYSTEM_ACTOR, actor: "data-audit" };
-  const fixed = { offersMarkedStale: 0, couponsMarkedExpired: 0 };
+  const fixed = { offersMarkedStale: 0 };
   if (opts.fix !== false) {
     fixed.offersMarkedStale = await fixStaleOffers(c, actor);
-    fixed.couponsMarkedExpired = await fixExpiredCoupons(c, actor);
   }
   const finished = new Date();
   const result: DataAuditResult = {

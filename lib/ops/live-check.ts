@@ -14,6 +14,7 @@ import { actorInputFields, apifyAccount, buildActorInput } from "@/lib/pipeline/
 import { safeFetch } from "@/lib/net/safe-fetch";
 import { contentSourceName } from "@/lib/pipeline/content-source";
 import { findPexelsImage, pexelsSearch } from "@/lib/pipeline/pexels";
+import { probePriceSearch } from "@/lib/price-search/client";
 import { runIntegrityChecks } from "./integrity";
 import { automationHealth } from "@/lib/automation/daily-article";
 import { affiliateConfigIssues, selectedProviderNames } from "@/lib/affiliate/provider";
@@ -28,7 +29,7 @@ let results: LiveCheckResult[] = [];
 const add = (integration: string, status: LiveCheckStatus, detail: Record<string, unknown> = {}) => results.push({ integration, status, detail });
 
 function environment() {
-  const names = ["DATABASE_URL", "DIRECT_URL", "NEXT_PUBLIC_SITE_URL", "CRON_SECRET", "ADMIN_SESSION_SECRET", "CONTENT_API_URL", "CONTENT_API_KEY", "PEXELS_API_KEY", "GSC_SITE_URL", "GSC_SERVICE_ACCOUNT_JSON", "APIFY_API_TOKEN", "KEYWORD_TO_BLOG_API_URL", "KEYWORD_TO_BLOG_API_KEY", "KEYWORD_TO_BLOG_API_KEY_SECONDARY", "AFFILIATE_PROVIDER"];
+  const names = ["DATABASE_URL", "DIRECT_URL", "NEXT_PUBLIC_SITE_URL", "CRON_SECRET", "ADMIN_SESSION_SECRET", "CONTENT_API_URL", "CONTENT_API_KEY", "PEXELS_API_KEY", "PRICE_SEARCH_API_URL", "PRICE_SEARCH_API_KEY", "GSC_SITE_URL", "GSC_SERVICE_ACCOUNT_JSON", "APIFY_API_TOKEN", "KEYWORD_TO_BLOG_API_URL", "KEYWORD_TO_BLOG_API_KEY", "KEYWORD_TO_BLOG_API_KEY_SECONDARY", "AFFILIATE_PROVIDER"];
   const set = Object.fromEntries(names.map((n) => [n, Boolean(process.env[n])]));
   const problems: string[] = [];
   for (const n of Object.keys(process.env)) if (n.startsWith("NEXT_PUBLIC_") && /KEY|SECRET|TOKEN|PASSWORD/i.test(n)) problems.push(`${n} would be exposed to the browser`);
@@ -69,6 +70,15 @@ async function pexels() {
   const productName = arg("product") ?? "MacBook Air";
   const pick = await findPexelsImage({ productName, brand: arg("product") ? arg("brand") : undefined });
   add("pexels", "OK", { api, product: productName, choice: pick.image ? { subject: pick.image.subject, query: pick.image.searchQuery, attribution: pick.image.attribution, attributionUrl: pick.image.attributionUrl } : { none: pick.reason } });
+}
+
+/** Price search: the engine answers the sample query, and how many of its results pass the site's checks. */
+async function priceSearch() {
+  if (!config.priceSearch.url()) return add("priceSearch", "BLOCKED_BY_ENVIRONMENT", { missing: "PRICE_SEARCH_API_URL" });
+  const p = await probePriceSearch(arg("product") ?? "laptop");
+  if (!p.ok) return add("priceSearch", p.httpStatus === 401 || p.httpStatus === 403 ? "AUTH_FAILED" : p.httpStatus === 429 ? "RATE_LIMITED" : "PROVIDER_ERROR", { reason: p.reason, httpStatus: p.httpStatus });
+  if (p.raw === 0) return add("priceSearch", "EMPTY", { httpStatus: p.httpStatus, note: "the engine answered but returned no results for the sample query" });
+  add("priceSearch", p.valid > 0 ? "OK" : "INVALID_RESPONSE", { httpStatus: p.httpStatus, results: p.raw, valid: p.valid, sample: p.sample, ...(p.valid === 0 ? { reason: "none of the results has a name, a positive price with a currency, and an https link" } : {}) });
 }
 
 async function gsc() {
@@ -144,6 +154,7 @@ export async function runLiveCheck(options: LiveCheckOptions = {}) {
   await database();
   // Not probed: the Content API and the affiliate provider (neither is used; Admin → Integrations still lists them).
   await pexels();
+  await priceSearch();
   await gsc();
   await apify();
   await keywordToBlog();
@@ -234,13 +245,8 @@ export async function integrationReadiness(now = new Date()): Promise<Integratio
     const ok = await q(() => db.imageAsset.findFirst({ where: { providerPhotoId: { startsWith: "pexels:" } }, orderBy: { createdAt: "desc" }, select: { createdAt: true } }), null);
     rows.push(row({ key: "pexels", name: "Pexels images", missingEnv: need("PEXELS_API_KEY"), optionalMissing: [], success: latest(ok?.createdAt, liveOkAt("pexels")), error: liveError("pexels") }));
   }
-  // Feedico coupon feed
-  {
-    const ok = await jobRun("feedico-coupons", "SUCCEEDED");
-    const src = await q(() => db.commerceSource.findUnique({ where: { slug: "feedico" }, select: { lastError: true, crawlStatus: true, lastCrawlAt: true } }), null);
-    const err = src?.lastError && src.lastCrawlAt && src.crawlStatus !== "OK" ? { at: src.lastCrawlAt, message: `${src.crawlStatus}: ${src.lastError}` } : null;
-    rows.push(row({ key: "feedico", name: "Feedico coupon feed", missingEnv: need("FEEDICO_API_KEY"), optionalMissing: [], success: ok?.startedAt ?? null, error: err, note: "Feed codes are public (labelled Via Feedico) while listed within 14 days. Verify with `npx tsx scripts/verify-feedico.ts`." }));
-  }
+  // Price search (the owner's price engine)
+  rows.push(row({ key: "priceSearch", name: "Price search engine", missingEnv: need("PRICE_SEARCH_API_URL"), optionalMissing: need("PRICE_SEARCH_API_KEY"), success: liveOkAt("priceSearch"), error: liveError("priceSearch"), note: "Queried live from the search page and /api/price-search; results are validated before they are shown." }));
   // Content rewrite (Claude API)
   {
     const ok = await jobRun("content-rewrite", "SUCCEEDED");
