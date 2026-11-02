@@ -31,6 +31,12 @@ export function priceTier(categorySlug: string, price: number | null | undefined
   return price <= bands[0] ? "budget" : price <= bands[1] ? "mid-range" : "premium";
 }
 
+/** Published product reviews per category (guides and comparisons are not products, so they do not count here). */
+export async function productReviewCounts(): Promise<Map<string, number>> {
+  const rows = await db.normalizedReview.groupBy({ by: ["categorySlug"], where: { status: "PUBLISHED", kind: "REVIEW", categorySlug: { not: null } }, _count: { _all: true } });
+  return new Map(rows.map((r) => [r.categorySlug!, r._count._all]));
+}
+
 export type MatchOption = { slug: string; name: string; count: number };
 /**
  * The budget options: a product's checked price decides its tier when it has one (the category's

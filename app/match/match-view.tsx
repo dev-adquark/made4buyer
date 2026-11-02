@@ -13,7 +13,7 @@ import { categoryCounts } from "@/lib/public/queries";
 import { CATEGORY_BY_SLUG, DEPARTMENTS } from "@/lib/taxonomy/definitions";
 import { themeStyle } from "@/lib/taxonomy/themes";
 import { matchHref, type MatchPicks, type MatchStep as Step } from "@/lib/public/listing-routes";
-import { advance, currentStep, facetLoader, MATCH_TAG, TAG_STEPS, type MatchOption, type TagStep } from "@/lib/public/match";
+import { advance, currentStep, facetLoader, MATCH_TAG, productReviewCounts, TAG_STEPS, type MatchOption, type TagStep } from "@/lib/public/match";
 import { tagListingPage } from "@/lib/public/page-cache";
 import MatchResults, { RelatedReading } from "./match-results";
 import MatchStep from "./match-step";
@@ -52,7 +52,9 @@ export function matchMetadataFor(picks: MatchPicks): Metadata {
 /** One step of the match flow for the answers so far (`picks`, already validated by the route codec). */
 export async function MatchView({ picks: requested }: { picks: MatchPicks }) {
   await tagListingPage();
-  const counts = await categoryCounts();
+  // "Reviewed products" are product reviews: a category with only guides or comparisons has none to match.
+  const [allCounts, productCounts] = await Promise.all([categoryCounts(), productReviewCounts()]);
+  const counts = allCounts.map((c) => ({ ...c, count: productCounts.get(c.slug) ?? 0 }));
   const category = requested.category ? (CATEGORY_BY_SLUG.get(requested.category) ?? null) : null;
   const categoryCount = category ? (counts.find((c) => c.slug === category.slug)?.count ?? 0) : 0;
 
@@ -108,8 +110,10 @@ export async function MatchView({ picks: requested }: { picks: MatchPicks }) {
       : [];
   // Nothing reviewed in the chosen category: the products already synced for it, then what the price API finds for its keyword right now.
   let apiProducts: Awaited<ReturnType<typeof feedProductsForCategory>> = [];
+  let guides: Awaited<ReturnType<typeof findMatches>>["related"] = [];
   if (empty && category && categoryHasProducts(category.slug)) {
-    const [synced, live] = await Promise.all([feedProductsForCategory(category.slug), searchPrices(CATEGORY_QUERIES[category.slug][0])]);
+    const [synced, live, rel] = await Promise.all([feedProductsForCategory(category.slug), searchPrices(CATEGORY_QUERIES[category.slug][0]), findMatches(category.slug, { category: category.slug }, { take: 1 })]);
+    guides = rel.related;
     apiProducts = [...synced, ...live.hits.map((h) => ({ ...h, category: category.name }))].filter((h, i, all) => all.findIndex((x) => x.name.toLowerCase() === h.name.toLowerCase() && x.seller === h.seller) === i).slice(0, 80);
   }
 
@@ -176,6 +180,7 @@ export async function MatchView({ picks: requested }: { picks: MatchPicks }) {
                 </h1>
                 <p className="lede">We haven’t reviewed any {category.name.toLowerCase()} yet. These are products and prices found for it, with the seller and when each was last seen. They are not reviews.</p>
                 <PriceSearchResults hits={apiProducts} />
+                <RelatedReading related={guides} categoryName={category.name} />
                 <div className="btnrow" style={{ marginTop: 32 }}>
                   <a className="btn" href="/match">
                     Choose another category

@@ -131,6 +131,19 @@ describe("find my match: a category without reviews", () => {
   });
 });
 
+describe("find my match: a category with only guides", () => {
+  it("is not a reviewed product category: it opens the price products and lists the guide as related reading", async () => {
+    await review("mattresses", "Mattress Buying Guide", [], 1, "PUBLISHED", "AI_GUIDE");
+    await db.feedProduct.create({ data: { externalKey: "target:US:MT1", store: "Target", market: "US", title: "Foam Mattress Queen", category: "Mattresses & Sleep", categorySlug: "mattresses", image: "https://m.media-amazon.com/images/I/mt1.jpg", url: "https://www.target.com/p/mt1", price: 399, currency: "USD", lastSeenAt: new Date() } });
+    const tiles = await html(MatchView({ picks: {} }));
+    expect(tiles).toMatch(/Mattresses &amp; Sleep<\/strong><span>No reviews yet · see prices<\/span>/);
+    const page = await html(MatchView({ picks: { category: "mattresses" } }));
+    expect(page).toContain("Foam Mattress Queen");
+    expect(page).toContain("Related reading");
+    expect(page).toContain("Mattress Buying Guide");
+  });
+});
+
 describe("find my match: ranking", () => {
   const titles = (o: Awaited<ReturnType<typeof findMatches>>, band?: string) => o.products.filter((p) => !band || p.band === band).map((p) => p.review.canonicalTitle);
 
