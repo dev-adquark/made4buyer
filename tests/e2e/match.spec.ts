@@ -143,7 +143,7 @@ test("walks every step to real results; the page always matches the URL (back, f
   expect(errors).toEqual([]);
 });
 
-test("shows a product that differs on one answer under "worth a look" when little fits everything", async ({ page }) => {
+test("shows a product that differs on one answer under worth a look when little fits everything", async ({ page }) => {
   await page.goto(`/match?category=${TAGGED.slug}&intent=buy-now`);
   // Reached directly, a question without data for the earlier answers still renders (with Continue).
   await expect(heading(page)).toHaveText(/Which platform\?/);
