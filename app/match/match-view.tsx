@@ -124,7 +124,7 @@ export async function MatchView({ picks: requested }: { picks: MatchPicks }) {
 
   return (
     <main style={themeStyle(category?.slug) as React.CSSProperties}>
-      <section className="section tight">
+      <section className="section tight match-section">
         <div className="wrap match-stage">
           <div>
             <Breadcrumbs items={[{ name: "Home", href: "/" }, { name: "Find my match", href: "/match" }]} />
