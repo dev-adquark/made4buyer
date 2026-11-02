@@ -147,6 +147,13 @@ stored affiliate link on the next run.
    days, and records a 28-day clicks/impressions snapshot. All numbers come from Google; nothing
    is estimated.
 
+## 6a2. Daily product feed
+
+The job `daily-products` (04:20 UTC) reads the deals feed of your price API with `RIGHTPRICE_API_KEY`
+(`lib/feed/products.ts`) and adds every valid product to the `feed_products` table. They appear on
+`/products` and in `/search`. Nothing is deleted; a product not listed for 7 days stops showing.
+Admin → Jobs → `daily-products` → Run now to run it immediately.
+
 ## 6b. Price search engine (optional)
 
 The site can ask your own price engine for prices whenever a visitor searches. Code:
