@@ -65,7 +65,7 @@ describe("searchPrices", () => {
     r();
     expect(req.method).toBe("POST");
     expect(req.headers["x-api-key"]).toBe("price-secret-value-123");
-    expect(JSON.parse(req.body ?? "{}")).toEqual({ query: "laptop", limit: 12 });
+    expect(JSON.parse(req.body ?? "{}")).toEqual({ query: "laptop", limit: 40 });
   });
 });
 
