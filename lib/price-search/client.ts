@@ -71,7 +71,7 @@ async function callEngine(query: string, now = Date.now()): Promise<PriceHit[]> 
 }
 
 const cachedSearch = (query: string) =>
-  unstable_cache(() => callEngine(query), ["price-search-v1", query.toLowerCase()], { revalidate: Math.max(1, config.priceSearch.cacheSeconds()), tags: [PRICE_SEARCH_TAG] })();
+  unstable_cache(() => callEngine(query), ["price-search-v2", query.toLowerCase()], { revalidate: Math.max(1, config.priceSearch.cacheSeconds()), tags: [PRICE_SEARCH_TAG] })();
 
 /** The prices matching a query (see the module comment). Never throws. */
 export async function searchPrices(rawQuery: string): Promise<PriceSearchResult> {

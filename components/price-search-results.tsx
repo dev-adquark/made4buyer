@@ -24,7 +24,7 @@ export default function PriceSearchResults({ hits }: { hits: PriceHit[] }) {
               </div>
             )}
             <div className="dc-main">
-              <SafeImg src={h.image} fallback={placeholderPath(null)} alt={h.name} width={84} height={84} sizes="84px" responsive={false} fit="contain" loading="lazy" referrerPolicy="no-referrer" />
+              <SafeImg src={h.image || placeholderPath(null)} fallback={placeholderPath(null)} alt={h.name} width={84} height={84} sizes="84px" responsive={false} fit="contain" loading="lazy" referrerPolicy="no-referrer" />
               <div>
                 <h3 style={{ font: "inherit", margin: 0 }}>
                   <span className="dc-title">{h.name}</span>
@@ -42,10 +42,10 @@ export default function PriceSearchResults({ hits }: { hits: PriceHit[] }) {
                     {h.savingPercent !== null && h.savingPercent >= 1 && <span className="dc-save">{`${h.savingPercent}% lower`}</span>}
                   </>
                 )}
-                {h.rating !== null && (
+                {typeof h.rating === "number" && (
                   <span className="small muted">
                     {`${h.rating.toFixed(1)} out of 5`}
-                    {h.reviews !== null && h.reviews > 0 ? ` · ${h.reviews.toLocaleString("en-US")} ratings` : ""}
+                    {typeof h.reviews === "number" && h.reviews > 0 ? ` · ${h.reviews.toLocaleString("en-US")} ratings` : ""}
                   </span>
                 )}
                 {h.availability && <span className="dc-avail small">{h.availability}</span>}
