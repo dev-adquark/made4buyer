@@ -35,7 +35,7 @@ async function saveHealth(h: FeedHealth, by: string) {
 }
 
 /** Back on the API (the only way out of Apify mode). */
-export async function useApiAgain(trigger: string) {
+export async function switchFeedBackToApi(trigger: string) {
   await saveHealth({ ...FRESH_HEALTH, lastSuccessAt: (await getFeedHealth()).lastSuccessAt }, trigger);
   return { status: "OK", mode: "API" as const };
 }

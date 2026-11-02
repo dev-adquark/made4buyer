@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
-import { getFeedHealth, useApiAgain } from "@/lib/feed/fallback";
+import { getFeedHealth, switchFeedBackToApi } from "@/lib/feed/fallback";
 import { feedProductsForCategory, latestFeedProducts, runProductFeed, searchFeedProducts } from "@/lib/feed/products";
 import { resetDb } from "../support/db";
 import { withEnv } from "../support/env";
@@ -134,7 +134,7 @@ describe("fallback to the Apify engine", () => {
     expect(shown[0]).toMatchObject({ seller: "Acme", image: "https://acme.com/img/Book 14.jpg".replace(" ", "%20"), category: "Laptops" });
     expect((await getFeedHealth()).mode).toBe("APIFY");
     // Only the explicit switch puts the feed back on the API.
-    await useApiAgain("test");
+    await switchFeedBackToApi("test");
     expect(await runProductFeed("test")).toMatchObject({ status: "OK", mode: "API" });
     expect(stub.requests.length).toBeGreaterThan(0);
   });
