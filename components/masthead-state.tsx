@@ -8,9 +8,12 @@ export default function MastheadState() {
     const head = document.querySelector<HTMLElement>(".masthead");
     if (!head) return;
     let raf = 0;
+    // Two thresholds (48 down, 24 up): a scroll position hovering around one value never flips it back and forth.
     const update = () => {
       raf = 0;
-      head.dataset.compact = String(window.scrollY > 48);
+      const y = window.scrollY;
+      const compact = head.dataset.compact === "true" ? y > 24 : y > 48;
+      head.dataset.compact = String(compact);
     };
     const onScroll = () => {
       if (!raf) raf = requestAnimationFrame(update);

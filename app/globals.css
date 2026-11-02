@@ -273,14 +273,16 @@ legend { font-weight: 700; padding: 0 6px; }
 .trust-strip { background: var(--black); color: var(--on-dark-muted); font: 500 11.5px/1 var(--f-mono); letter-spacing: 0.06em; text-transform: uppercase; }
 .trust-strip .wrap { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; }
 .trust-strip a { color: var(--on-dark); }
-.masthead { position: sticky; top: 0; z-index: var(--z-header); background: var(--paper); border-bottom: 1px solid var(--ink); transition: box-shadow var(--t) var(--ease); }
-.mast-inner { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 20px; height: 86px; transition: height var(--t) var(--ease); }
+/* The masthead's height never changes while scrolling: it is 86px always, and sticks 22px above the viewport top so
+   the 64px below stays visible. Resizing a sticky header in flow moved the page under the finger at the threshold,
+   which toggled it back and forth (the page "vibrated" while scrolling). */
+.masthead { position: sticky; top: calc(var(--header-h) - 86px); z-index: var(--z-header); background: var(--paper); border-bottom: 1px solid var(--ink); transition: box-shadow var(--t) var(--ease); }
+.mast-inner { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 20px; height: 86px; padding-top: calc(86px - var(--header-h)); }
 .masthead[data-compact="true"] { box-shadow: 0 12px 24px -20px rgba(24, 24, 28, 0.5); }
-.masthead[data-compact="true"] .mast-inner { height: var(--header-h); }
-.brand { display: inline-flex; align-items: baseline; gap: 2px; font: 900 34px/1 var(--f-display); font-variation-settings: "wdth" 62; letter-spacing: -0.01em; text-decoration: none; color: var(--ink); transition: font-size var(--t) var(--ease); }
+.brand { display: inline-flex; align-items: baseline; gap: 2px; font: 900 34px/1 var(--f-display); font-variation-settings: "wdth" 62; letter-spacing: -0.01em; text-decoration: none; color: var(--ink); transform-origin: left center; transition: transform var(--t) var(--ease); }
 .brand:hover { color: var(--ink); }
 .brand .four { display: inline-block; padding: 0 3px; margin: 0 1px; background: var(--ink); color: var(--paper); }
-.masthead[data-compact="true"] .brand { font-size: 27px; }
+.masthead[data-compact="true"] .brand { transform: scale(0.8); } /* a transform, not a font-size: no reflow of the navigation beside it */
 .on-dark .brand, .on-dark .brand:hover { color: var(--on-dark); }
 .on-dark .brand .four, .sheet .brand .four { background: var(--on-dark); color: var(--black); }
 .sheet .brand { color: var(--on-dark); }
@@ -893,8 +895,10 @@ details summary { cursor: pointer; font-weight: 600; }
 @media (max-width: 720px) {
   :root { --header-h: 58px; }
   .trust-strip { display: none; }
-  .mast-inner, .masthead[data-compact="true"] .mast-inner { height: var(--header-h); }
-  .brand, .masthead[data-compact="true"] .brand { font-size: 26px; }
+  .masthead { top: 0; }
+  .mast-inner { height: var(--header-h); padding-top: 0; }
+  .brand { font-size: 26px; }
+  .masthead[data-compact="true"] .brand { transform: none; }
   .search-launch { width: 44px; padding: 0; justify-content: center; }
   .search-launch kbd, .match-cta { display: none; }
   .statement { font-size: clamp(56px, 23vw, 150px); line-height: 0.82; }
