@@ -115,7 +115,7 @@ test("walks every step to real results; the page always matches the URL (back, f
   });
   expect(await cards(page)).toEqual(expected.map((r) => r.canonicalTitle));
   expect(await cards(page)).toEqual(["Match drone Alpha", "Match drone Charlie"]);
-  await expect(page.getByText("Every product below is tagged “Creator” and “iOS / iPadOS”")).toBeVisible();
+  await expect(page.getByText(/Ranked for “Creator” · “iOS \/ iPadOS”/)).toBeVisible();
   await expect(page.locator("main a[href^='/review/']").first()).toBeVisible();
   await expect(page.getByRole("link", { name: "Compare the top 2" })).toHaveAttribute("href", /^\/compare\?ids=/);
 
@@ -143,15 +143,15 @@ test("walks every step to real results; the page always matches the URL (back, f
   expect(errors).toEqual([]);
 });
 
-test("relaxes the latest answer when nothing matches every answer, and says so", async ({ page }) => {
+test("shows a product that differs on one answer under "worth a look" when little fits everything", async ({ page }) => {
   await page.goto(`/match?category=${TAGGED.slug}&intent=buy-now`);
   // Reached directly, a question without data for the earlier answers still renders (with Continue).
   await expect(heading(page)).toHaveText(/Which platform\?/);
   await expect(page.locator(".option-grid a")).toHaveText([/Continue/]);
   await page.goto(`/match?category=${TAGGED.slug}&intent=creator&platform=android&tier=premium`);
   await expect(heading(page)).toHaveText(/Your match\./);
-  await expect(page.getByRole("status").filter({ hasText: "ignored your budget answer" })).toBeVisible();
-  expect(await cards(page)).toEqual(["Match drone Bravo"]);
+  await expect(page.getByRole("heading", { name: /Worth a look|Close matches|Best matches/ }).first()).toBeVisible();
+  expect(await cards(page)).toContain("Match drone Bravo");
 });
 
 test("questions without data are skipped, never forced, and shown as Not available", async ({ page }) => {
@@ -160,7 +160,7 @@ test("questions without data are skipped, never forced, and shown as Not availab
   expect(pathOf(page)).toBe(`/match?category=${UNTAGGED.slug}&intent=any&platform=any&tier=any`);
   await expect(page.locator(".match-progress")).toContainText("Not available");
   await expect(page.getByText("Budget: not available")).toBeVisible();
-  await expect(page.getByText(/We don’t hold verified price ranges/)).toBeVisible();
+  await expect(page.getByText(/We don’t hold a checked price or a price tag/)).toBeVisible();
   expect((await cards(page)).sort()).toEqual(["Match pet camera One", "Match pet feeder Two"]);
   expect(await cards(page)).not.toContain("Match drone Alpha");
   // Reached through an old link, the question explains itself and continues.

@@ -3,8 +3,8 @@ import { prerender } from "react-dom/static";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { TagType } from "@prisma/client";
 import { db } from "@/lib/db";
-import { cardSelect, LATEST_FIRST } from "@/lib/public/queries";
-import { matchWhere, matchResults } from "@/lib/public/match";
+import { findMatches } from "@/lib/public/match-engine";
+import { priceTier } from "@/lib/public/match";
 import { seedTaxonomy } from "@/lib/taxonomy/persist";
 import { resetDb } from "../support/db";
 
@@ -12,9 +12,9 @@ const { MatchView } = await import("@/app/match/match-view");
 
 /**
  * Find my match, rendered from seeded rows: every option is a real tag value with its real count,
- * steps without data are skipped (never forced), results are exactly what the matching rule
- * returns (category + every chosen tag, newest first, relaxed latest-answer-first), and unknown or
- * empty states never show products from another category.
+ * steps without data are skipped (never forced), results are ranked by the matching engine
+ * (lib/public/match-engine.ts: match / not stated / differs, in bands), and unknown or empty
+ * states never show products from another category.
  */
 
 async function html(el: ReactElement | Promise<ReactElement>): Promise<string> {
@@ -25,10 +25,10 @@ const hrefs = (markup: string) => [...markup.matchAll(/<a[^>]*href="([^"]+)"/g)]
 const cardTitles = (markup: string) => [...markup.matchAll(/class="review-card[^"]*"[\s\S]*?<h3[^>]*>([\s\S]*?)<\/h3>/g)].map((m) => m[1].replace(/<[^>]+>/g, "").trim());
 
 let n = 0;
-async function review(category: string, title: string, tags: Array<[TagType, string]>, hoursAgo: number, status: "PUBLISHED" | "NEEDS_REVIEW" = "PUBLISHED") {
+async function review(category: string, title: string, tags: Array<[TagType, string]>, hoursAgo: number, status: "PUBLISHED" | "NEEDS_REVIEW" = "PUBLISHED", kind: "REVIEW" | "AI_GUIDE" = "REVIEW") {
   const id = `match-${++n}`;
   const r = await db.normalizedReview.create({
-    data: { source: "match-test", sourceId: id, dedupeKey: id, slug: id, canonicalTitle: title, productName: title, summary: "s", body: "b", kind: "REVIEW", categorySlug: category, status, publishedAt: new Date(Date.now() - hoursAgo * 3_600_000), confidence: 1 },
+    data: { source: "match-test", sourceId: id, dedupeKey: id, slug: id, canonicalTitle: title, productName: title, summary: "s", body: "b", kind, categorySlug: category, status, publishedAt: new Date(Date.now() - hoursAgo * 3_600_000), confidence: 1 },
   });
   for (const [type, slug] of tags) {
     const tag = await db.categoryTag.findUniqueOrThrow({ where: { type_slug: { type, slug } } });
@@ -131,36 +131,81 @@ describe("find my match: a category without reviews", () => {
   });
 });
 
-describe("find my match: results", () => {
-  it("lists exactly what the matching rule returns, newest first, never from another category or unpublished", async () => {
-    const picks = { category: "phones", intent: "gaming", platform: "any", tier: "any" };
-    const page = await html(MatchView({ picks }));
-    const expected = await db.normalizedReview.findMany({ where: { status: "PUBLISHED", ...matchWhere("phones", picks) }, orderBy: LATEST_FIRST, select: { canonicalTitle: true } });
-    expect(cardTitles(page)).toEqual(expected.map((r) => r.canonicalTitle));
-    expect(cardTitles(page)).toEqual(["Phone Alpha", "Phone Bravo"]);
-    expect(page).toContain("tagged “Gaming”");
+describe("find my match: ranking", () => {
+  const titles = (o: Awaited<ReturnType<typeof findMatches>>, band?: string) => o.products.filter((p) => !band || p.band === band).map((p) => p.review.canonicalTitle);
+
+  it("with no answers, lists every product review of the category and never another category", async () => {
+    const o = await findMatches("phones", { category: "phones" });
+    expect(titles(o).sort()).toEqual(["Phone Alpha", "Phone Bravo", "Phone Charlie"]);
+    expect(o.answered).toEqual([]);
+    expect(titles(await findMatches("phones", { category: "phones" })).join()).not.toContain("Suitcase");
+  });
+
+  it("an answer that matches is 'best'; one that differs is only 'worth a look', and says what differs", async () => {
+    const o = await findMatches("phones", { category: "phones", intent: "gaming" });
+    expect(titles(o, "best")).toEqual(["Phone Alpha", "Phone Bravo"]); // newest first at equal fit
+    expect(o.fitting).toBe(2);
+    const charlie = o.products.find((p) => p.review.canonicalTitle === "Phone Charlie")!;
+    expect(charlie.band).toBe("stretch"); // fewer than three fit, so one differing answer may fill the list
+    expect(charlie.reasons).toEqual([expect.objectContaining({ step: "intent", fit: "conflict", detail: expect.stringContaining("Creator") })]);
+  });
+
+  it("two differing answers never list a product; one differing answer with others matching is 'worth a look'", async () => {
+    const o = await findMatches("phones", { category: "phones", intent: "gaming", platform: "android", tier: "premium" });
+    expect(titles(o, "best")).toEqual(["Phone Alpha"]);
+    // Bravo: use matches, platform differs (iOS), budget not stated → one conflict. Charlie: use and platform differ → left out.
+    expect(titles(o, "stretch")).toEqual(["Phone Bravo"]);
+    expect(titles(o)).not.toContain("Phone Charlie");
+    expect(o.products.find((p) => p.review.canonicalTitle === "Phone Bravo")!.reasons.map((r) => r.fit)).toEqual(["match", "conflict", "unknown"]);
+  });
+
+  it("a review that says nothing on a question is 'close', not a mismatch", async () => {
+    const o = await findMatches("luggage-travel", { category: "luggage-travel", intent: "business", platform: "any", tier: "premium" });
+    expect(titles(o, "close").sort()).toEqual(["Suitcase One", "Suitcase Two"]);
+    expect(o.products.every((p) => p.reasons.every((r) => r.fit === "unknown"))).toBe(true);
+  });
+
+  it("guides and comparisons are never ranked as products; they are listed as related reading", async () => {
+    await review("phones", "Phone Buying Guide", [["INTENT", "gaming"]], 1, "PUBLISHED", "AI_GUIDE");
+    const o = await findMatches("phones", { category: "phones", intent: "gaming" });
+    expect(titles(o)).not.toContain("Phone Buying Guide");
+    expect(o.related.map((r) => r.canonicalTitle)).toEqual(["Phone Buying Guide"]);
+  });
+
+  it("only usage intents are offered as 'what matters most' (never buy now, comparison or setup)", async () => {
+    await review("phones", "Phone Setup Post", [["INTENT", "setup"], ["INTENT", "buy-now"]], 1);
+    const page = await html(MatchView({ picks: { category: "phones" } }));
+    expect(page).not.toContain("Setup</strong>");
+    expect(page).not.toContain("Buy now</strong>");
+    expect(page).toMatch(/Gaming<\/strong>/);
+  });
+
+  it("budget is read from a checked price when there is one", () => {
+    expect(priceTier("phones", 300, "USD")).toBe("budget");
+    expect(priceTier("phones", 700, "USD")).toBe("mid-range");
+    expect(priceTier("phones", 1200, "USD")).toBe("premium");
+    expect(priceTier("phones", 300, "EUR")).toBeNull(); // only USD prices are placed in the USD bands
+    expect(priceTier("ai-tools", 300, "USD")).toBeNull(); // software has no bands
+  });
+});
+
+describe("find my match: results page", () => {
+  it("groups by fit, says why each product is listed, and offers a comparison of the best", async () => {
+    const page = await html(MatchView({ picks: { category: "phones", intent: "gaming", platform: "any", tier: "any" } }));
+    expect(page).toContain("Best matches");
+    expect(page).toContain("Worth a look");
+    expect(cardTitles(page)).toEqual(["Phone Alpha", "Phone Bravo", "Phone Charlie"]);
+    expect(page).toContain("Use: Gaming");
+    expect(page).toContain("tagged in our review");
+    expect(page).toMatch(/our review tags it Creator/);
     expect(page).toMatch(/href="\/compare\?ids=[^"]+"/);
     expect(hrefs(page)).toEqual(expect.arrayContaining(["/match?category=phones", "/category/phones", "/match"]));
     expect(page).not.toContain("Suitcase");
   });
 
-  it("relaxes the latest answers first and says which one was ignored", async () => {
-    const page = await html(MatchView({ picks: { category: "phones", intent: "creator", platform: "ios", tier: "premium" } }));
-    expect(page).toContain("we’ve ignored your budget answer");
-    expect(cardTitles(page)).toEqual(["Phone Charlie"]);
-  });
-
-  it("matchResults keeps the original rule: strict, then tier, platform, intent dropped in that order", async () => {
-    const strict = await matchResults("phones", { category: "phones", intent: "gaming", platform: "android", tier: "premium" });
-    expect(strict).toMatchObject({ relaxed: [] });
-    expect(strict.results.map((r) => r.canonicalTitle)).toEqual(["Phone Alpha"]);
-    const loose = await matchResults("phones", { category: "phones", intent: "gaming", platform: "ios", tier: "budget" });
-    expect(loose.relaxed).toEqual(["tier"]);
-    expect(loose.results.map((r) => r.canonicalTitle)).toEqual(["Phone Bravo"]);
-    const all = await matchResults("phones", { category: "phones", intent: "business", platform: "windows", tier: "free" });
-    expect(all.relaxed).toEqual(["tier", "platform", "intent"]);
-    const direct = await db.normalizedReview.findMany({ where: { status: "PUBLISHED", categorySlug: "phones" }, orderBy: LATEST_FIRST, take: 12, select: cardSelect });
-    expect(all.results.map((r) => r.id)).toEqual(direct.map((r) => r.id));
+  it("says plainly when a question could not narrow anything", async () => {
+    const page = await html(MatchView({ picks: { category: "luggage-travel", intent: "any", platform: "any", tier: "any" } }));
+    expect(page).toContain("Budget: not available");
   });
 });
 

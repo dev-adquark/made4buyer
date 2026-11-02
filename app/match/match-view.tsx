@@ -4,17 +4,18 @@ import Breadcrumbs from "@/components/breadcrumbs";
 import CategoryIcon from "@/components/category-icon";
 import EmptyState from "@/components/empty-state";
 import PriceSearchResults from "@/components/price-search-results";
-import { ReviewGrid } from "@/components/review-card";
 import { db } from "@/lib/db";
 import { CATEGORY_QUERIES, categoryHasProducts } from "@/lib/feed/categories";
 import { feedProductsForCategory } from "@/lib/feed/products";
 import { searchPrices } from "@/lib/price-search/client";
+import { findMatches } from "@/lib/public/match-engine";
 import { categoryCounts } from "@/lib/public/queries";
 import { CATEGORY_BY_SLUG, DEPARTMENTS } from "@/lib/taxonomy/definitions";
 import { themeStyle } from "@/lib/taxonomy/themes";
 import { matchHref, type MatchPicks, type MatchStep as Step } from "@/lib/public/listing-routes";
-import { advance, currentStep, facetLoader, MATCH_TAG, matchResults, matchWhere, TAG_STEPS, type MatchOption, type TagStep } from "@/lib/public/match";
+import { advance, currentStep, facetLoader, MATCH_TAG, TAG_STEPS, type MatchOption, type TagStep } from "@/lib/public/match";
 import { tagListingPage } from "@/lib/public/page-cache";
+import MatchResults, { RelatedReading } from "./match-results";
 import MatchStep from "./match-step";
 
 /*
@@ -113,13 +114,12 @@ export async function MatchView({ picks: requested }: { picks: MatchPicks }) {
   }
 
   // How many reviewed products still fit the answers so far (shown while answering).
-  const stillMatching = category && !empty && current && current !== "category" ? await db.normalizedReview.count({ where: { status: "PUBLISHED", ...matchWhere(category.slug, picks) } }) : null;
+  const fitSoFar = category && !empty && current && current !== "category" ? (await findMatches(category.slug, picks, { take: 1 })).fitting : null;
   const stepIndex = current ? STEPS.findIndex((s) => s.key === current) : STEPS.length;
   const backHref = stepIndex > 0 ? matchHref(upTo(STEPS[stepIndex - 1].key)) : null;
 
-  const { results, relaxed } = !current && category && !empty ? await matchResults(category.slug, picks) : { results: [], relaxed: [] as TagStep[] };
-  const matchedOn = TAG_STEPS.filter((k) => picks[k] && picks[k] !== "any" && !relaxed.includes(k)).map((k) => nameOf(k)!);
-  const stepLabel = (k: Step) => STEPS.find((s) => s.key === k)!.label.toLowerCase();
+  const outcome = !current && category && !empty ? await findMatches(category.slug, picks) : null;
+  const answerNames = TAG_STEPS.filter((k) => picks[k] && picks[k] !== "any").map((k) => nameOf(k)).filter((n): n is string => Boolean(n));
   const stepNumber = current ? STEPS.findIndex((s) => s.key === current) + 1 : 5;
 
   return (
@@ -160,7 +160,7 @@ export async function MatchView({ picks: requested }: { picks: MatchPicks }) {
               </a>
               <span className="match-count" role="status">
                 {current ? `Step ${stepIndex + 1} of ${STEPS.length}` : "All questions answered"}
-                {stillMatching !== null && <strong>{stillMatching === 1 ? "1 reviewed product fits so far" : `${stillMatching} reviewed products fit so far`}</strong>}
+                {fitSoFar !== null && <strong>{fitSoFar === 1 ? "1 reviewed product fits so far" : `${fitSoFar} reviewed products fit so far`}</strong>}
               </span>
               <a className="match-restart" href="/match">
                 Start over
@@ -287,49 +287,28 @@ export async function MatchView({ picks: requested }: { picks: MatchPicks }) {
                   </li>
                 </ul>
               </>
-            ) : category ? (
+            ) : category && outcome ? (
               <>
                 <h1 className="match-q" tabIndex={-1}>
-                  {results.length ? "Your match." : "No match yet."}
+                  {outcome.products.length ? "Your match." : "No match yet."}
                 </h1>
                 <h2 className="label muted" style={{ fontFamily: "var(--f-mono)" }}>
-                  {results.length ? `Your matches in ${category.name.toLowerCase()}` : `Nothing in ${category.name.toLowerCase()} yet`}
+                  {outcome.products.length ? `Your matches in ${category.name.toLowerCase()}` : `Nothing in ${category.name.toLowerCase()} yet`}
                 </h2>
-                {matchedOn.length > 0 && <p className="lede">Every product below is tagged {matchedOn.map((n) => `“${n}”`).join(" and ")} in our reviews, newest review first.</p>}
-                {relaxed.length > 0 && (
-                  <p className="notice warn" role="status">
-                    Nothing matched every answer, so we’ve ignored your {relaxed.map(stepLabel).join(" and ")} answer.
-                  </p>
-                )}
                 {unavailable.size > 0 && (
                   <p className="muted">
                     {[...unavailable].map((k) => `${STEPS.find((s) => s.key === k)!.label}: not available`).join(" · ")}.{" "}
-                    {unavailable.has("tier") ? "We don’t hold verified price ranges for these products, so budget couldn’t narrow the list. A price appears on a review only while it was recently checked." : "We don’t have that detail for these products, so it couldn’t narrow the list."}
+                    {unavailable.has("tier") ? "We don’t hold a checked price or a price tag for these products, so budget couldn’t narrow the list. A price appears on a review only while it was recently checked." : "We don’t have that detail for these products, so it couldn’t narrow the list."}
                   </p>
                 )}
-                {results.length ? (
-                  <>
-                    <ReviewGrid reviews={results} eagerCount={3} layout="ruled" />
-                    <div className="btnrow" style={{ marginTop: 32 }}>
-                      {results.length >= 2 && (
-                        <Link className="btn primary" href={`/compare?ids=${results.slice(0, 3).map((r) => r.id).join(",")}`} data-cursor="Compare">
-                          Compare the top {Math.min(3, results.length)}
-                        </Link>
-                      )}
-                      <a className="btn" href={matchHref({ category: category.slug })}>
-                        Change answers
-                      </a>
-                      <Link className="btn" href={`/category/${category.slug}`}>
-                        All {category.name.toLowerCase()}
-                      </Link>
-                      <a className="btn" href="/match">
-                        Start again
-                      </a>
-                    </div>
-                  </>
+                {outcome.products.length ? (
+                  <MatchResults outcome={outcome} categoryName={category.name} categorySlug={category.slug} answerNames={answerNames} />
                 ) : (
-                  <EmptyState title={`No ${category.name.toLowerCase()} reviews yet.`} label="Match" action={<a className="btn" href="/match">Start again</a>} />
+                  <EmptyState title={`No ${category.name.toLowerCase()} product reviews yet.`} label="Match" action={<a className="btn" href="/match">Start again</a>}>
+                    We have not published a product review in this category yet{outcome.related.length ? ", only guides or comparisons (below)" : ""}. We never fill this list with products from other categories.
+                  </EmptyState>
                 )}
+                {!outcome.products.length && <RelatedReading related={outcome.related} categoryName={category.name} />}
               </>
             ) : null}
           </MatchStep>
