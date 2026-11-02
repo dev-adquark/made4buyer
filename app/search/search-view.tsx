@@ -58,7 +58,7 @@ export async function SearchView({ q, type }: { q: string; type: TypeValue }) {
     commerceWanted ? searchFeedProducts(q) : Promise.resolve([]),
   ]);
   // Products already on the site first, then what the live price search found for this query (one entry per product and seller).
-  const priceHits = [...feedHits, ...(priced?.hits ?? [])].filter((h, i, all) => all.findIndex((x) => x.name.toLowerCase() === h.name.toLowerCase() && x.seller === h.seller) === i).slice(0, 24);
+  const priceHits = [...feedHits, ...(priced?.hits ?? [])].filter((h, i, all) => all.findIndex((x) => x.name.toLowerCase() === h.name.toLowerCase() && x.seller === h.seller) === i).slice(0, 80);
   const reviews = results.filter((r) => r.kind === "REVIEW");
   const comparisons = results.filter((r) => r.kind === "COMPARISON");
   const guides = results.filter((r) => r.kind === "AI_GUIDE" || r.kind === "BUYING_GUIDE");

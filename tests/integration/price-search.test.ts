@@ -4,7 +4,7 @@ import { buildRequest, probePriceSearch, searchPrices } from "@/lib/price-search
 import { withEnv } from "../support/env";
 import { miniStub, type StubReply } from "../support/mini-stub";
 
-const item = (over: Record<string, unknown> = {}) => ({ name: "Framework Laptop 13", price: 1049, currency: "USD", url: "https://frame.work/products/laptop13", seller: "Framework", ...over });
+const item = (over: Record<string, unknown> = {}) => ({ name: "Framework Laptop 13", price: 1049, currency: "USD", url: "https://frame.work/products/laptop13", seller: "Framework", image: "https://frame.work/img/laptop13.jpg", ...over });
 
 let reply: (q: string) => StubReply = () => ({ body: { results: [] } });
 let stub: Awaited<ReturnType<typeof miniStub>>;
@@ -31,7 +31,7 @@ describe("searchPrices", () => {
     expect(stub.requests).toHaveLength(1);
     expect(stub.requests[0].path).toBe("/search");
     expect(stub.requests[0].query.get("q")).toBe("framework laptop");
-    expect(stub.requests[0].query.get("limit")).toBe("12");
+    expect(stub.requests[0].query.get("limit")).toBe("40");
     expect(stub.requests[0].headers.authorization).toBe("Bearer price-secret-value-123");
   });
 

@@ -3,7 +3,7 @@ import { config } from "@/lib/config";
 import { log } from "@/lib/log";
 import { safeFetch } from "@/lib/net/safe-fetch";
 import { normalizePriceHit, resultList, type PriceHit } from "@/lib/price-search/normalize";
-import { displayText, displayUrl } from "@/lib/public/display";
+import { displayText } from "@/lib/public/display";
 
 /**
  * Daily product feed (job "daily-products"): reads the owner's price API deals feed once a day and
@@ -27,7 +27,7 @@ export type FeedRow = {
   title: string;
   brand: string | null;
   category: string | null;
-  image: string | null;
+  image: string;
   url: string;
   price: number;
   listPrice: number | null;
@@ -41,14 +41,13 @@ export type FeedRow = {
 /** One raw feed deal → a row to store, or null when it cannot be shown truthfully. */
 export function feedRow(raw: unknown, now = Date.now(), maxAgeMs = config.productFeed.maxAgeDays() * 86_400_000): FeedRow | null {
   if (!isObj(raw)) return null;
-  const hit = normalizePriceHit(raw, now);
+  const hit = normalizePriceHit(raw, now); // requires the product photo
   const store = displayText(raw.store);
   const key = displayText(raw.productKey ?? raw.id);
   if (!hit || !store || !key || !hit.checkedAt) return null;
   const lastSeenAt = new Date(hit.checkedAt);
   if (now - lastSeenAt.getTime() > maxAgeMs || lastSeenAt.getTime() > now + 3_600_000) return null;
   const market = displayText(raw.market) ?? "US";
-  const image = displayUrl(raw.image);
   return {
     externalKey: `${store.toLowerCase()}:${market.toUpperCase()}:${key}`.slice(0, 200),
     store: storeName(store),
@@ -56,7 +55,7 @@ export function feedRow(raw: unknown, now = Date.now(), maxAgeMs = config.produc
     title: hit.name.slice(0, 300),
     brand: hit.brand?.slice(0, 100) ?? null,
     category: displayText(raw.category)?.slice(0, 100) ?? null,
-    image: image && image.startsWith("https://") ? image : null,
+    image: hit.image,
     url: hit.url,
     price: hit.price,
     listPrice: hit.listPrice,
@@ -107,17 +106,19 @@ export async function runProductFeed(trigger: string): Promise<FeedRunResult> {
 
 const sinceDate = () => new Date(Date.now() - config.productFeed.maxAgeDays() * 86_400_000);
 
-function toHit(p: { title: string; brand: string | null; store: string; price: number; listPrice: number | null; currency: string; url: string; lastSeenAt: Date }): PriceHit | null {
-  return normalizePriceHit({ name: p.title, brand: p.brand, store: p.store, price: p.price, listPrice: p.listPrice, currency: p.currency, url: p.url, checkedAt: p.lastSeenAt.toISOString() }, Date.now());
+type StoredFeedProduct = { title: string; brand: string | null; store: string; price: number; listPrice: number | null; currency: string; url: string; lastSeenAt: Date; image: string | null; rating: number | null; reviews: number | null; category: string | null; inStock: boolean | null };
+
+function toHit(p: StoredFeedProduct): PriceHit | null {
+  return normalizePriceHit({ name: p.title, brand: p.brand, store: p.store, price: p.price, listPrice: p.listPrice, currency: p.currency, url: p.url, checkedAt: p.lastSeenAt.toISOString(), image: p.image, rating: p.rating, reviews: p.reviews, category: p.category, availability: p.inStock === null ? null : p.inStock ? "In stock" : "Out of stock" }, Date.now());
 }
 
 /** Feed products whose title contains every word of the query (newest first); [] when none or the table is unreachable. */
-export async function searchFeedProducts(rawQuery: string, limit = 12): Promise<PriceHit[]> {
+export async function searchFeedProducts(rawQuery: string, limit = 40): Promise<PriceHit[]> {
   const words = rawQuery.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 2).slice(0, 6);
   if (!words.length) return [];
   try {
     const rows = await db.feedProduct.findMany({
-      where: { lastSeenAt: { gte: sinceDate() }, AND: words.map((w) => ({ OR: [{ title: { contains: w, mode: "insensitive" as const } }, { brand: { contains: w, mode: "insensitive" as const } }] })) },
+      where: { lastSeenAt: { gte: sinceDate() }, image: { not: null }, AND: words.map((w) => ({ OR: [{ title: { contains: w, mode: "insensitive" as const } }, { brand: { contains: w, mode: "insensitive" as const } }] })) },
       orderBy: [{ lastSeenAt: "desc" }, { reviews: { sort: "desc", nulls: "last" } }],
       take: limit,
     });
@@ -129,10 +130,10 @@ export async function searchFeedProducts(rawQuery: string, limit = 12): Promise<
 }
 
 /** The newest products for the Products page. */
-export async function latestFeedProducts(limit = 120): Promise<Array<PriceHit & { image: string | null; category: string | null; addedAt: string }>> {
-  const rows = await db.feedProduct.findMany({ where: { lastSeenAt: { gte: sinceDate() } }, orderBy: [{ firstSeenAt: "desc" }, { reviews: { sort: "desc", nulls: "last" } }], take: limit });
+export async function latestFeedProducts(limit = 120): Promise<Array<PriceHit & { addedAt: string }>> {
+  const rows = await db.feedProduct.findMany({ where: { lastSeenAt: { gte: sinceDate() }, image: { not: null } }, orderBy: [{ firstSeenAt: "desc" }, { reviews: { sort: "desc", nulls: "last" } }], take: limit });
   return rows.flatMap((r) => {
     const h = toHit(r);
-    return h ? [{ ...h, image: r.image, category: r.category, addedAt: r.firstSeenAt.toISOString() }] : [];
+    return h ? [{ ...h, addedAt: r.firstSeenAt.toISOString() }] : [];
   });
 }

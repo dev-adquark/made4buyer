@@ -5,7 +5,7 @@ import { withEnv } from "../support/env";
 import { miniStub, type StubReply } from "../support/mini-stub";
 
 const iso = (hoursAgo: number) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
-const deal = (over: Record<string, unknown> = {}) => ({ store: "amazon", market: "US", productKey: "B0AAA", title: "Acme Air Purifier HEPA", image: "https://img.example/a.jpg", url: "https://www.amazon.com/dp/B0AAA", price: 99.99, listPrice: 280.99, currency: "USD", rating: 4.8, reviews: 344, category: "Home", brand: null, inStock: true, lastSeen: iso(5), ...over });
+const deal = (over: Record<string, unknown> = {}) => ({ store: "amazon", market: "US", productKey: "B0AAA", title: "Acme Air Purifier HEPA", image: "https://m.media-amazon.com/images/I/a.jpg", url: "https://www.amazon.com/dp/B0AAA", price: 99.99, listPrice: 280.99, currency: "USD", rating: 4.8, reviews: 344, category: "Home", brand: null, inStock: true, lastSeen: iso(5), ...over });
 
 let reply: () => StubReply = () => ({ body: { deals: [] } });
 let stub: Awaited<ReturnType<typeof miniStub>>;
@@ -26,9 +26,9 @@ beforeEach(async () => {
 
 describe("daily product feed", () => {
   it("stores valid products, skips invalid and stale ones, and sends the key", async () => {
-    reply = () => ({ body: { deals: [deal(), deal({ productKey: "B0BBB", title: "Free thing", price: 0 }), deal({ productKey: "B0CCC", url: "http://insecure.example/x" }), deal({ productKey: "B0DDD", lastSeen: iso(24 * 20) }), deal({ productKey: "B0EEE", title: "Zed Kettle", price: 20, listPrice: 10 })] } });
+    reply = () => ({ body: { deals: [deal(), deal({ productKey: "B0BBB", title: "Free thing", price: 0 }), deal({ productKey: "B0CCC", url: "http://insecure.example/x" }), deal({ productKey: "B0DDD", lastSeen: iso(24 * 20) }), deal({ productKey: "B0FFF", title: "No photo", image: null }), deal({ productKey: "B0EEE", title: "Zed Kettle", price: 20, listPrice: 10 })] } });
     const r = await runProductFeed("test");
-    expect(r).toMatchObject({ status: "OK", fetched: 5, valid: 2, added: 2, skipped: 3 });
+    expect(r).toMatchObject({ status: "OK", fetched: 6, valid: 2, added: 2, skipped: 4 });
     expect(stub.requests[0].path).toBe("/api/v1/deals");
     expect(stub.requests[0].headers.authorization).toBe("Bearer feed-secret-value-123");
     const kettle = (await latestFeedProducts()).find((p) => p.name === "Zed Kettle")!;

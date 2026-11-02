@@ -1,11 +1,14 @@
 import "@/app/deals/deals.css";
+import SafeImg from "@/components/safe-img";
+import { placeholderPath } from "@/lib/pipeline/images";
 import type { PriceHit } from "@/lib/price-search/normalize";
 import { relativeTime } from "@/lib/public/display";
 
 /**
- * Prices returned by the price engine for a search: product, seller, price, the previous price and
- * saving only when the engine states them, when it checked (only when it states a time), and a plain
- * link to the seller. Nothing here claims more than the engine returned.
+ * Prices returned by the price engine for a search and the daily product feed: the product photo
+ * (always present), name, seller, price, the previous price and saving, rating and category only
+ * when stated, when it was checked (only when a time is stated), and a plain link to the seller.
+ * Nothing here claims more than the source returned.
  */
 export default function PriceSearchResults({ hits }: { hits: PriceHit[] }) {
   if (!hits.length) return null;
@@ -13,8 +16,15 @@ export default function PriceSearchResults({ hits }: { hits: PriceHit[] }) {
     <ul className="deal-grid" data-price-results="">
       {hits.map((h) => (
         <li key={`${h.url}|${h.price}`}>
-          <article className="deal-card no-media">
+          <article className="deal-card">
+            {h.category && (
+              <div className="dc-top">
+                <span className="cat-tag">{h.category}</span>
+                <span />
+              </div>
+            )}
             <div className="dc-main">
+              <SafeImg src={h.image} fallback={placeholderPath(null)} alt={h.name} width={84} height={84} sizes="84px" responsive={false} fit="contain" loading="lazy" referrerPolicy="no-referrer" />
               <div>
                 <h3 style={{ font: "inherit", margin: 0 }}>
                   <span className="dc-title">{h.name}</span>
@@ -31,6 +41,12 @@ export default function PriceSearchResults({ hits }: { hits: PriceHit[] }) {
                     </span>
                     {h.savingPercent !== null && h.savingPercent >= 1 && <span className="dc-save">{`${h.savingPercent}% lower`}</span>}
                   </>
+                )}
+                {h.rating !== null && (
+                  <span className="small muted">
+                    {`${h.rating.toFixed(1)} out of 5`}
+                    {h.reviews !== null && h.reviews > 0 ? ` · ${h.reviews.toLocaleString("en-US")} ratings` : ""}
+                  </span>
                 )}
                 {h.availability && <span className="dc-avail small">{h.availability}</span>}
               </div>

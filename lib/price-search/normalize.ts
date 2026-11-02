@@ -20,6 +20,12 @@ export type PriceHit = {
   url: string;
   /** When the engine says the price was read (ISO); null when it states none. */
   checkedAt: string | null;
+  /** The product photo (https). Every result has one: a result without an image is dropped. */
+  image: string;
+  /** Stated by the engine only: a rating out of 5, the number of ratings, the product category. */
+  rating: number | null;
+  reviews: number | null;
+  category: string | null;
 };
 
 type Obj = Record<string, unknown>;
@@ -58,6 +64,11 @@ function amount(v: unknown): number | null {
   return null;
 }
 
+function boundedNumber(v: unknown, min: number, max: number): number | null {
+  const n = typeof v === "number" ? v : typeof v === "string" && /^\s*\d+(\.\d+)?\s*$/.test(v) ? Number(v) : NaN;
+  return Number.isFinite(n) && n >= min && n <= max ? n : null;
+}
+
 const SYMBOL_CURRENCY: Record<string, string> = { $: "USD", "€": "EUR", "£": "GBP" };
 
 function currencyOf(item: Obj, rawPrice: unknown): string | null {
@@ -88,7 +99,7 @@ function sellerOf(item: Obj, url: string): string | null {
 }
 
 /** One raw result → a PriceHit, or null when it cannot be shown truthfully. */
-export function normalizePriceHit(raw: unknown, now = Date.now(), maxAgeMs?: number): PriceHit | null {
+export function normalizePriceHit(raw: unknown, now = Date.now(), maxAgeMs?: number, requireImage = true): PriceHit | null {
   if (!isObj(raw)) return null;
   const name = displayText(pick(raw, ["name", "title", "productName", "product_name", "product"]));
   const url = displayUrl(pick(raw, ["url", "link", "productUrl", "product_url", "offerUrl", "offer_url"]));
@@ -96,6 +107,9 @@ export function normalizePriceHit(raw: unknown, now = Date.now(), maxAgeMs?: num
   const price = amount(rawPrice);
   const currency = currencyOf(raw, rawPrice);
   if (!name || !url || price === null || !currency || !url.startsWith("https://")) return null;
+  // A product always has its photo: no image (or a non-https one), no result.
+  const image = displayUrl(pick(raw, ["image", "imageUrl", "image_url", "thumbnail", "thumbnailUrl", "thumbnail_url", "img", "photo", "picture"]));
+  if (requireImage && (!image || !image.startsWith("https://"))) return null;
   const priceText = displayPrice(price, currency);
   const seller = sellerOf(raw, url);
   if (!priceText || !seller) return null;
@@ -119,15 +133,19 @@ export function normalizePriceHit(raw: unknown, now = Date.now(), maxAgeMs?: num
     availability: displayText(pick(raw, ["availability", "stock", "stockStatus", "stock_status"])),
     url,
     checkedAt: checked?.toISOString() ?? null,
+    image: image ?? "",
+    rating: boundedNumber(pick(raw, ["rating", "stars", "averageRating", "average_rating"]), 0, 5),
+    reviews: boundedNumber(pick(raw, ["reviews", "reviewCount", "review_count", "ratingCount", "rating_count"]), 0, 100_000_000),
+    category: displayText(pick(raw, ["category", "categoryName", "category_name"]))?.slice(0, 100) ?? null,
   };
 }
 
 /** A response body → the valid, de-duplicated results in the engine's own order (relevance is the engine's call), at most `max`. */
-export function normalizePriceResults(body: unknown, opts: { now?: number; maxAgeMs?: number; max?: number } = {}): PriceHit[] {
+export function normalizePriceResults(body: unknown, opts: { now?: number; maxAgeMs?: number; max?: number; requireImage?: boolean } = {}): PriceHit[] {
   const out: PriceHit[] = [];
   const seen = new Set<string>();
   for (const raw of resultList(body)) {
-    const hit = normalizePriceHit(raw, opts.now ?? Date.now(), opts.maxAgeMs);
+    const hit = normalizePriceHit(raw, opts.now ?? Date.now(), opts.maxAgeMs, opts.requireImage ?? true);
     if (!hit) continue;
     const key = `${hit.url}|${hit.price}`;
     if (seen.has(key)) continue;

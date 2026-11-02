@@ -67,7 +67,7 @@ export const config = {
     queryParam: () => str("PRICE_SEARCH_API_QUERY_PARAM") ?? "q",
     limitParam: () => str("PRICE_SEARCH_API_LIMIT_PARAM") ?? "limit",
     timeoutMs: () => num("PRICE_SEARCH_TIMEOUT_MS", 6000, 1000, 20000),
-    maxResults: () => num("PRICE_SEARCH_MAX_RESULTS", 12, 1, 50),
+    maxResults: () => num("PRICE_SEARCH_MAX_RESULTS", 40, 1, 40),
     /** The same query is answered from the cache for this long (one engine call per distinct query). */
     cacheSeconds: () => num("PRICE_SEARCH_CACHE_SECONDS", 900, 0, 86_400),
   },

@@ -49,7 +49,7 @@ async function html(q: string, type: "DEALS" | null = null) {
 
 describe("/search shows the price engine's results", () => {
   it("renders a Prices group with the product, price, seller link, and no key", async () => {
-    reply = () => ({ body: { results: [{ name: "Framework Laptop 13", price: 1049, list_price: 1199, currency: "USD", url: "https://frame.work/products/laptop13", seller: "Framework", availability: "In stock" }] } });
+    reply = () => ({ body: { results: [{ name: "Framework Laptop 13", price: 1049, list_price: 1199, currency: "USD", url: "https://frame.work/products/laptop13", seller: "Framework", availability: "In stock", image: "https://frame.work/img/laptop13.jpg", rating: 4.5, reviews: 1203, category: "Laptops" }] } });
     const text = await html("framework laptop");
     expect(text).toContain("Prices");
     expect(text).toContain("Framework Laptop 13");
