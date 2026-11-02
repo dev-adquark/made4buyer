@@ -55,6 +55,8 @@ export const config = {
     limit: () => num("PRODUCT_FEED_LIMIT", 500, 1, 500),
     /** Feed products last seen longer ago than this are not shown. */
     maxAgeDays: () => num("PRODUCT_FEED_MAX_AGE_DAYS", 7, 1, 60),
+    /** Pause between the category searches (the API allows 60 a minute). */
+    queryDelayMs: () => num("PRODUCT_FEED_QUERY_DELAY_MS", 1100, 0, 10_000),
   },
 
   priceSearch: {

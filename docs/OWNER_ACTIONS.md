@@ -151,7 +151,8 @@ stored affiliate link on the next run.
 
 The job `daily-products` (04:20 UTC) reads the deals feed of your price API with `RIGHTPRICE_API_KEY`
 (`lib/feed/products.ts`) and adds every valid product to the `feed_products` table. They appear on
-`/products` and in `/search`. Nothing is deleted; a product not listed for 7 days stops showing.
+`/products` and in `/search`. It also searches the API for each category (`lib/feed/categories.ts`), so a
+category with no reviews opens its products on Find my match. Nothing is deleted; a product not listed for 7 days stops showing.
 Admin → Jobs → `daily-products` → Run now to run it immediately.
 
 ## 6b. Price search engine (optional)

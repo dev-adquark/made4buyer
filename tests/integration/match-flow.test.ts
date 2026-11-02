@@ -58,7 +58,10 @@ describe("find my match: steps", () => {
     expect(links).toContain("/match?category=phones");
     expect(links).toContain("/match?category=luggage-travel&intent=any&platform=any&tier=any");
     expect(links).toContain("/match?category=security-software");
-    expect(links.some((h) => h.includes("category=tablets"))).toBe(false);
+    // No reviews, but the price API has products for it: the category opens its products.
+    expect(links).toContain("/match?category=tablets");
+    // No reviews and nothing to look up (software with no retail product): not a link.
+    expect(links.some((h) => h.includes("category=ai-tools"))).toBe(false);
     expect(page).toContain("No reviews yet");
     expect(page).not.toContain("We don’t cover that category");
   });
@@ -93,6 +96,20 @@ describe("find my match: steps", () => {
     expect(done).toContain("Budget: not available");
     expect(done).toContain("Not available");
     expect(cardTitles(done).sort()).toEqual(["Suitcase One", "Suitcase Two"]);
+  });
+});
+
+describe("find my match: a category without reviews", () => {
+  it("shows the products synced from the price API for it, labelled as not reviews, with photo, price and category", async () => {
+    await db.feedProduct.create({ data: { externalKey: "best buy:US:T1", store: "Best Buy", market: "US", title: "Galaxy Tab Test", category: "Tablets", categorySlug: "tablets", image: "https://m.media-amazon.com/images/I/t1.jpg", url: "https://www.bestbuy.com/site/t1", price: 249.99, currency: "USD", rating: 4.5, reviews: 90, lastSeenAt: new Date() } });
+    const page = await html(MatchView({ picks: { category: "tablets" } }));
+    expect(page).toContain("Galaxy Tab Test");
+    expect(page).toContain("$249.99");
+    expect(page).toContain("Tablets");
+    expect(page).toContain("They are not reviews");
+    expect(page).toContain("m.media-amazon.com/images/I/t1.jpg");
+    // A category with no retail product to look up still says there is nothing.
+    expect(await html(MatchView({ picks: { category: "ai-tools" } }))).toContain("No ai tools reviews yet.");
   });
 });
 

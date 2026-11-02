@@ -4,6 +4,8 @@ import { log } from "@/lib/log";
 import { safeFetch } from "@/lib/net/safe-fetch";
 import { normalizePriceHit, resultList, type PriceHit } from "@/lib/price-search/normalize";
 import { displayText } from "@/lib/public/display";
+import { CATEGORY_BY_SLUG } from "@/lib/taxonomy/definitions";
+import { CATEGORY_QUERIES } from "./categories";
 
 /**
  * Daily product feed (job "daily-products"): reads the owner's price API deals feed once a day and
@@ -27,6 +29,7 @@ export type FeedRow = {
   title: string;
   brand: string | null;
   category: string | null;
+  categorySlug?: string | null;
   image: string;
   url: string;
   price: number;
@@ -39,9 +42,10 @@ export type FeedRow = {
 };
 
 /** One raw feed deal → a row to store, or null when it cannot be shown truthfully. */
-export function feedRow(raw: unknown, now = Date.now(), maxAgeMs = config.productFeed.maxAgeDays() * 86_400_000): FeedRow | null {
+export function feedRow(raw: unknown, now = Date.now(), maxAgeMs = config.productFeed.maxAgeDays() * 86_400_000, from?: { lastSeen: string; categorySlug: string }): FeedRow | null {
   if (!isObj(raw)) return null;
-  const hit = normalizePriceHit(raw, now); // requires the product photo
+  // A search answer states no per-product time: the time the API answered stands for it.
+  const hit = normalizePriceHit(from ? { ...raw, lastSeen: from.lastSeen } : raw, now); // requires the product photo
   const store = displayText(raw.store);
   const key = displayText(raw.productKey ?? raw.id);
   if (!hit || !store || !key || !hit.checkedAt) return null;
@@ -54,7 +58,8 @@ export function feedRow(raw: unknown, now = Date.now(), maxAgeMs = config.produc
     market: market.toUpperCase().slice(0, 4),
     title: hit.name.slice(0, 300),
     brand: hit.brand?.slice(0, 100) ?? null,
-    category: displayText(raw.category)?.slice(0, 100) ?? null,
+    category: from ? (CATEGORY_BY_SLUG.get(from.categorySlug)?.name ?? null) : (displayText(raw.category)?.slice(0, 100) ?? null),
+    categorySlug: from?.categorySlug,
     image: hit.image,
     url: hit.url,
     price: hit.price,
@@ -67,15 +72,78 @@ export function feedRow(raw: unknown, now = Date.now(), maxAgeMs = config.produc
   };
 }
 
-export type FeedRunResult = { status: string; reason?: string; fetched?: number; valid?: number; added?: number; updated?: number; skipped?: number; trigger?: string };
+export type FeedRunResult = { status: string; reason?: string; fetched?: number; valid?: number; added?: number; updated?: number; skipped?: number; categories?: { queries: number; products: number; added: number; failed: number; notReached: number }; trigger?: string };
 
-/** The job: fetch the deals feed, validate, upsert. Never throws for a feed problem (returns a status). */
+const authed = (key: string) => ({ Accept: "application/json", Authorization: `Bearer ${key}` });
+
+/** Validates and upserts rows (one product per feed identity); returns how many were new. */
+async function saveRows(rows: FeedRow[]): Promise<{ added: number; updated: number }> {
+  if (!rows.length) return { added: 0, updated: 0 };
+  const existing = new Set((await db.feedProduct.findMany({ where: { externalKey: { in: rows.map((r) => r.externalKey) } }, select: { externalKey: true } })).map((e) => e.externalKey));
+  for (let i = 0; i < rows.length; i += 100) {
+    await db.$transaction(rows.slice(i, i + 100).map((r) => db.feedProduct.upsert({ where: { externalKey: r.externalKey }, create: r, update: { ...r, externalKey: undefined } })));
+  }
+  const added = rows.filter((r) => !existing.has(r.externalKey)).length;
+  return { added, updated: rows.length - added };
+}
+
+function dedupe(raws: unknown[], toRow: (r: unknown) => FeedRow | null): FeedRow[] {
+  const seen = new Set<string>();
+  const rows: FeedRow[] = [];
+  for (const r of raws) {
+    const row = toRow(r);
+    if (row && !seen.has(row.externalKey)) {
+      seen.add(row.externalKey);
+      rows.push(row);
+    }
+  }
+  return rows;
+}
+
+/** Category products: one price search per query of CATEGORY_QUERIES, least recently synced category first, within a time budget. */
+async function syncCategories(key: string, budgetMs: number) {
+  const out = { queries: 0, products: 0, added: 0, failed: 0, notReached: 0 };
+  const last = new Map((await db.feedProduct.groupBy({ by: ["categorySlug"], where: { categorySlug: { not: null } }, _max: { updatedAt: true } })).map((g) => [g.categorySlug!, g._max.updatedAt?.getTime() ?? 0]));
+  const jobs = Object.entries(CATEGORY_QUERIES)
+    .sort((a, b) => (last.get(a[0]) ?? 0) - (last.get(b[0]) ?? 0))
+    .flatMap(([slug, queries]) => queries.map((query) => ({ slug, query })));
+  const t0 = Date.now();
+  for (const [i, { slug, query }] of jobs.entries()) {
+    if (Date.now() - t0 > budgetMs) {
+      out.notReached = jobs.length - i;
+      break;
+    }
+    const u = new URL(`${config.productFeed.base()}/search`);
+    u.searchParams.set("q", query);
+    u.searchParams.set("limit", "24");
+    out.queries++;
+    const res = await safeFetch(u.toString(), { headers: authed(key), timeoutMs: 30_000, maxRedirects: 2, readBody: true, maxBytes: 4_000_000 });
+    try {
+      if (!res.ok || res.body == null) throw new Error(res.error ? res.error.kind : `HTTP ${res.status}`);
+      const body = JSON.parse(res.body) as unknown;
+      const answered = isObj(body) && typeof body.checkedAt === "string" && Number.isFinite(Date.parse(body.checkedAt)) ? body.checkedAt : new Date().toISOString();
+      const now = Date.now();
+      const rows = dedupe(resultList(body), (r) => feedRow(r, now, undefined, { lastSeen: answered, categorySlug: slug }));
+      const saved = await saveRows(rows);
+      out.products += rows.length;
+      out.added += saved.added;
+    } catch (error) {
+      out.failed++;
+      log.warn("category product sync failed", { category: slug, query, error: String(error).slice(0, 200) });
+    }
+    await new Promise((r) => setTimeout(r, config.productFeed.queryDelayMs())); // the API allows 60 searches a minute
+  }
+  return out;
+}
+
+/** The job: the deals feed, then the products of every category. Never throws for a feed problem (returns a status). */
 export async function runProductFeed(trigger: string): Promise<FeedRunResult> {
   const key = config.productFeed.key();
   if (!key) return { status: "NOT_CONFIGURED", reason: "RIGHTPRICE_API_KEY is not set", trigger };
+  const started = Date.now();
   const u = new URL(`${config.productFeed.base()}/deals`);
   u.searchParams.set("limit", String(config.productFeed.limit()));
-  const res = await safeFetch(u.toString(), { headers: { Accept: "application/json", Authorization: `Bearer ${key}` }, timeoutMs: 60_000, maxRedirects: 2, readBody: true, maxBytes: 8_000_000 });
+  const res = await safeFetch(u.toString(), { headers: authed(key), timeoutMs: 60_000, maxRedirects: 2, readBody: true, maxBytes: 8_000_000 });
   if (!res.ok || res.body == null) return { status: res.status === 401 || res.status === 403 ? "AUTH_FAILED" : "FAILED", reason: res.error ? `${res.error.kind}: ${res.error.message}` : `HTTP ${res.status}`, trigger };
   let body: unknown;
   try {
@@ -85,23 +153,12 @@ export async function runProductFeed(trigger: string): Promise<FeedRunResult> {
   }
   const raws = resultList(isObj(body) && Array.isArray(body.deals) ? { results: body.deals } : body);
   const now = Date.now();
-  const seen = new Set<string>();
-  const rows: FeedRow[] = [];
-  for (const r of raws) {
-    const row = feedRow(r, now);
-    if (row && !seen.has(row.externalKey)) {
-      seen.add(row.externalKey);
-      rows.push(row);
-    }
-  }
-  if (!rows.length) return { status: raws.length ? "FAILED" : "SKIPPED", reason: raws.length ? "none of the feed products passed validation" : "the feed returned no products", fetched: raws.length, valid: 0, trigger };
-  const existing = new Set((await db.feedProduct.findMany({ where: { externalKey: { in: rows.map((r) => r.externalKey) } }, select: { externalKey: true } })).map((e) => e.externalKey));
-  for (let i = 0; i < rows.length; i += 100) {
-    await db.$transaction(rows.slice(i, i + 100).map((r) => db.feedProduct.upsert({ where: { externalKey: r.externalKey }, create: r, update: { ...r, externalKey: undefined } })));
-  }
-  const added = rows.filter((r) => !existing.has(r.externalKey)).length;
-  log.info("product feed", { fetched: raws.length, valid: rows.length, added });
-  return { status: "OK", fetched: raws.length, valid: rows.length, added, updated: rows.length - added, skipped: raws.length - rows.length, trigger };
+  const rows = dedupe(raws, (r) => feedRow(r, now));
+  const saved = await saveRows(rows);
+  const categories = await syncCategories(key, Math.max(0, 200_000 - (Date.now() - started)));
+  if (!rows.length && !categories.products) return { status: raws.length ? "FAILED" : "SKIPPED", reason: raws.length ? "none of the feed products passed validation" : "the feed returned no products", fetched: raws.length, valid: 0, categories, trigger };
+  log.info("product feed", { fetched: raws.length, valid: rows.length, added: saved.added, categories });
+  return { status: "OK", fetched: raws.length, valid: rows.length, added: saved.added, updated: saved.updated, skipped: raws.length - rows.length, categories, trigger };
 }
 
 const sinceDate = () => new Date(Date.now() - config.productFeed.maxAgeDays() * 86_400_000);
@@ -115,16 +172,29 @@ function toHit(p: StoredFeedProduct): PriceHit | null {
 /** Feed products whose title contains every word of the query (newest first); [] when none or the table is unreachable. */
 export async function searchFeedProducts(rawQuery: string, limit = 40): Promise<PriceHit[]> {
   const words = rawQuery.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 2).slice(0, 6);
+  // "laptops" also finds "laptop": a plural is matched by its singular.
+  const forms = (w: string) => (w.length > 3 && w.endsWith("s") ? [w, w.slice(0, -1)] : [w]);
   if (!words.length) return [];
   try {
     const rows = await db.feedProduct.findMany({
-      where: { lastSeenAt: { gte: sinceDate() }, image: { not: null }, AND: words.map((w) => ({ OR: [{ title: { contains: w, mode: "insensitive" as const } }, { brand: { contains: w, mode: "insensitive" as const } }] })) },
+      where: { lastSeenAt: { gte: sinceDate() }, image: { not: null }, AND: words.map((w) => ({ OR: forms(w).flatMap((f) => [{ title: { contains: f, mode: "insensitive" as const } }, { brand: { contains: f, mode: "insensitive" as const } }]) })) },
       orderBy: [{ lastSeenAt: "desc" }, { reviews: { sort: "desc", nulls: "last" } }],
       take: limit,
     });
     return rows.flatMap((r) => toHit(r) ?? []);
   } catch (error) {
     log.warn("feed product search failed", { error });
+    return [];
+  }
+}
+
+/** Products synced for one site category (most reviewed first); the Find my match page shows these when the category has no reviews. */
+export async function feedProductsForCategory(slug: string, limit = 60): Promise<PriceHit[]> {
+  try {
+    const rows = await db.feedProduct.findMany({ where: { categorySlug: slug, lastSeenAt: { gte: sinceDate() }, image: { not: null } }, orderBy: [{ reviews: { sort: "desc", nulls: "last" } }, { lastSeenAt: "desc" }], take: limit });
+    return rows.flatMap((r) => toHit(r) ?? []);
+  } catch (error) {
+    log.warn("feed category lookup failed", { error });
     return [];
   }
 }

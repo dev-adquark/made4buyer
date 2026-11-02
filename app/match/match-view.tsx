@@ -3,8 +3,12 @@ import Link from "next/link";
 import Breadcrumbs from "@/components/breadcrumbs";
 import CategoryIcon from "@/components/category-icon";
 import EmptyState from "@/components/empty-state";
+import PriceSearchResults from "@/components/price-search-results";
 import { ReviewGrid } from "@/components/review-card";
 import { db } from "@/lib/db";
+import { CATEGORY_QUERIES, categoryHasProducts } from "@/lib/feed/categories";
+import { feedProductsForCategory } from "@/lib/feed/products";
+import { searchPrices } from "@/lib/price-search/client";
 import { categoryCounts } from "@/lib/public/queries";
 import { CATEGORY_BY_SLUG } from "@/lib/taxonomy/definitions";
 import { themeStyle } from "@/lib/taxonomy/themes";
@@ -96,8 +100,17 @@ export async function MatchView({ picks: requested }: { picks: MatchPicks }) {
     options = await Promise.all(f[current].map(async (o) => ({ ...o, href: matchHref(await advance({ ...picks, [current]: o.slug }, facets)) })));
     skipHref = matchHref(await advance({ ...picks, [current]: "any" }, facets));
   }
+  // A category with reviews goes on to the questions; one without reviews opens its products from the price API.
   const categoryOptions =
-    current === "category" ? await Promise.all(counts.map(async (c) => ({ ...c, href: c.count ? matchHref(await advance({ category: c.slug }, facetLoader(c.slug))) : null }))) : [];
+    current === "category"
+      ? await Promise.all(counts.map(async (c) => ({ ...c, href: c.count ? matchHref(await advance({ category: c.slug }, facetLoader(c.slug))) : categoryHasProducts(c.slug) ? matchHref({ category: c.slug }) : null })))
+      : [];
+  // Nothing reviewed in the chosen category: the products already synced for it, then what the price API finds for its keyword right now.
+  let apiProducts: Awaited<ReturnType<typeof feedProductsForCategory>> = [];
+  if (empty && category && categoryHasProducts(category.slug)) {
+    const [synced, live] = await Promise.all([feedProductsForCategory(category.slug), searchPrices(CATEGORY_QUERIES[category.slug][0])]);
+    apiProducts = [...synced, ...live.hits.map((h) => ({ ...h, category: category.name }))].filter((h, i, all) => all.findIndex((x) => x.name.toLowerCase() === h.name.toLowerCase() && x.seller === h.seller) === i).slice(0, 80);
+  }
 
   const { results, relaxed } = !current && category && !empty ? await matchResults(category.slug, picks) : { results: [], relaxed: [] as TagStep[] };
   const matchedOn = TAG_STEPS.filter((k) => picks[k] && picks[k] !== "any" && !relaxed.includes(k)).map((k) => nameOf(k)!);
@@ -136,7 +149,23 @@ export async function MatchView({ picks: requested }: { picks: MatchPicks }) {
           </div>
 
           <MatchStep>
-            {empty && category ? (
+            {empty && category && apiProducts.length > 0 ? (
+              <>
+                <h1 className="match-q" tabIndex={-1}>
+                  {category.name}.
+                </h1>
+                <p className="lede">We haven’t reviewed any {category.name.toLowerCase()} yet. These are products and prices found for it, with the seller and when each was last seen. They are not reviews.</p>
+                <PriceSearchResults hits={apiProducts} />
+                <div className="btnrow" style={{ marginTop: 32 }}>
+                  <a className="btn" href="/match">
+                    Choose another category
+                  </a>
+                  <Link className="btn" href="/reviews">
+                    Browse all reviews
+                  </Link>
+                </div>
+              </>
+            ) : empty && category ? (
               <>
                 <h1 className="match-q" tabIndex={-1}>
                   No match yet.
@@ -175,7 +204,7 @@ export async function MatchView({ picks: requested }: { picks: MatchPicks }) {
                         <a href={c.href} data-cursor="Choose">
                           <CategoryIcon slug={c.slug} />
                           <strong>{c.name}</strong>
-                          <span>{c.count === 1 ? "1 reviewed product" : `${c.count} reviewed products`}</span>
+                          <span>{c.count === 0 ? "No reviews yet · see prices" : c.count === 1 ? "1 reviewed product" : `${c.count} reviewed products`}</span>
                         </a>
                       ) : (
                         <div className="off">

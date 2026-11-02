@@ -1450,6 +1450,8 @@ model FeedProduct {
   title       String
   brand       String?
   category    String?
+  /// The site category (lib/taxonomy) this product was synced for; null for general deals-feed products.
+  categorySlug String?
   image       String?
   url         String
   price       Float
@@ -1464,5 +1466,6 @@ model FeedProduct {
   updatedAt   DateTime @updatedAt
 
   @@index([lastSeenAt])
+  @@index([categorySlug])
   @@map("feed_products")
 }

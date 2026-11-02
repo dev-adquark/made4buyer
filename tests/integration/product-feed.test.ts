@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { latestFeedProducts, runProductFeed, searchFeedProducts } from "@/lib/feed/products";
+import { feedProductsForCategory, latestFeedProducts, runProductFeed, searchFeedProducts } from "@/lib/feed/products";
 import { resetDb } from "../support/db";
 import { withEnv } from "../support/env";
 import { miniStub, type StubReply } from "../support/mini-stub";
@@ -7,13 +7,14 @@ import { miniStub, type StubReply } from "../support/mini-stub";
 const iso = (hoursAgo: number) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
 const deal = (over: Record<string, unknown> = {}) => ({ store: "amazon", market: "US", productKey: "B0AAA", title: "Acme Air Purifier HEPA", image: "https://m.media-amazon.com/images/I/a.jpg", url: "https://www.amazon.com/dp/B0AAA", price: 99.99, listPrice: 280.99, currency: "USD", rating: 4.8, reviews: 344, category: "Home", brand: null, inStock: true, lastSeen: iso(5), ...over });
 
-let reply: () => StubReply = () => ({ body: { deals: [] } });
+let reply: (path: string, query: URLSearchParams) => StubReply = () => ({ body: { deals: [] } });
+const search = (id: string, title: string, over: Record<string, unknown> = {}) => ({ store: "Best Buy", id, title, price: 199.99, listPrice: null, currency: "USD", rating: 4.4, reviews: 51, image: "https://encrypted-tbn1.gstatic.com/shopping?q=tbn:abc", url: `https://www.google.com/search?ibp=oshop&q=${id}`, ...over });
 let stub: Awaited<ReturnType<typeof miniStub>>;
 let restore: () => void;
 
 beforeAll(async () => {
-  stub = await miniStub(() => reply());
-  restore = withEnv({ UNSAFE_ALLOW_LOOPBACK_FOR_TESTS: "true", RIGHTPRICE_API_BASE: `${stub.base}/api/v1`, RIGHTPRICE_API_KEY: "feed-secret-value-123" });
+  stub = await miniStub((r) => reply(r.path, r.query));
+  restore = withEnv({ UNSAFE_ALLOW_LOOPBACK_FOR_TESTS: "true", RIGHTPRICE_API_BASE: `${stub.base}/api/v1`, RIGHTPRICE_API_KEY: "feed-secret-value-123", PRODUCT_FEED_QUERY_DELAY_MS: "0" });
 });
 afterAll(async () => {
   restore();
@@ -68,5 +69,24 @@ describe("daily product feed", () => {
     const off = withEnv({ RIGHTPRICE_API_KEY: undefined, PRICE_SEARCH_API_KEY: undefined });
     expect(await runProductFeed("test")).toMatchObject({ status: "NOT_CONFIGURED" });
     off();
+  });
+
+  it("syncs the products of every category from the price search, stored under that category, photo required", async () => {
+    reply = (path, query) => {
+      if (path.endsWith("/deals")) return { body: { deals: [] } };
+      const q = query.get("q") ?? "";
+      if (q === "laptop") return { body: { checkedAt: new Date().toISOString(), results: [search("L1", "Acer Aspire Laptop"), search("L2", "No photo laptop", { image: null })] } };
+      if (q === "mattress") return { body: { checkedAt: new Date().toISOString(), results: [search("M1", "Foam Mattress Queen")] } };
+      return { body: { results: [] } };
+    };
+    const r = await runProductFeed("test");
+    expect(r.status).toBe("OK");
+    expect(r.categories).toMatchObject({ products: 2, added: 2, failed: 0, notReached: 0 });
+    const laptops = await feedProductsForCategory("laptops");
+    expect(laptops.map((h) => h.name)).toEqual(["Acer Aspire Laptop"]);
+    expect(laptops[0]).toMatchObject({ category: "Laptops", seller: "Best Buy", rating: 4.4, reviews: 51 });
+    expect((await feedProductsForCategory("mattresses")).map((h) => h.name)).toEqual(["Foam Mattress Queen"]);
+    expect(await feedProductsForCategory("furniture")).toEqual([]);
+    expect((await searchFeedProducts("laptops")).map((h) => h.name)).toEqual(["Acer Aspire Laptop"]); // a plural finds the singular
   });
 });
