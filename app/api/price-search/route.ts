@@ -3,6 +3,7 @@ import { cleanQuery, MIN_QUERY_LENGTH, searchPrices } from "@/lib/price-search/c
 import { memoryRateLimit } from "@/lib/security/rate-limit";
 import { clientIp } from "@/lib/security/request";
 
+export const maxDuration = 30;
 export const dynamic = "force-dynamic";
 
 /** Per-IP requests per minute (per instance; good answers are also cached per query). */

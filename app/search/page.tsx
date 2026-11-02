@@ -7,6 +7,7 @@ import { SearchView, searchMetadata } from "./search-view";
  * (per request; its content lookups are cached per query in ./data.ts). Search pages are noindex.
  */
 export const revalidate = 3600;
+export const maxDuration = 30; // a new price query takes the engine ~4-6 s
 export const metadata: Metadata = searchMetadata;
 
 export default async function SearchPage() {
