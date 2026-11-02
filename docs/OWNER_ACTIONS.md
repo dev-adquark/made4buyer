@@ -155,6 +155,12 @@ The job `daily-products` (04:20 UTC) reads the deals feed of your price API with
 category with no reviews opens its products on Find my match. Nothing is deleted; a product not listed for 7 days stops showing.
 Admin → Jobs → `daily-products` → Run now to run it immediately.
 
+Fallback: three daily runs in a row that bring no valid product switch the feed to Apify mode
+(`lib/feed/fallback.ts`): the API is no longer called, one run of the existing Apify commerce engine
+is started (its monthly budget and switches apply), and the products that engine scrapes (its own
+biweekly schedule, unchanged) are mirrored into the feed every day. There is no automatic way back:
+Admin → Jobs → `product-feed-use-api` → Run now returns to the API.
+
 ## 6b. Price search engine (optional)
 
 The site can ask your own price engine for prices whenever a visitor searches. Code:

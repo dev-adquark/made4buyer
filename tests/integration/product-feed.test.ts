@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { db } from "@/lib/db";
+import { getFeedHealth, useApiAgain } from "@/lib/feed/fallback";
 import { feedProductsForCategory, latestFeedProducts, runProductFeed, searchFeedProducts } from "@/lib/feed/products";
 import { resetDb } from "../support/db";
 import { withEnv } from "../support/env";
@@ -88,5 +90,52 @@ describe("daily product feed", () => {
     expect((await feedProductsForCategory("mattresses")).map((h) => h.name)).toEqual(["Foam Mattress Queen"]);
     expect(await feedProductsForCategory("furniture")).toEqual([]);
     expect((await searchFeedProducts("laptops")).map((h) => h.name)).toEqual(["Acer Aspire Laptop"]); // a plural finds the singular
+  });
+});
+
+describe("fallback to the Apify engine", () => {
+  const fail = () => {
+    reply = () => ({ status: 500, body: { error: "down" } });
+  };
+
+  it("counts failed runs, switches to Apify mode on the third, and a success in between resets the count", async () => {
+    fail();
+    expect(await runProductFeed("test")).toMatchObject({ status: "FAILED", mode: "API", fallback: { consecutiveFailures: 1 } });
+    reply = () => ({ body: { deals: [deal()] } });
+    expect(await runProductFeed("test")).toMatchObject({ status: "OK", mode: "API" });
+    expect((await getFeedHealth()).consecutiveFailures).toBe(0);
+    fail();
+    await runProductFeed("test");
+    await runProductFeed("test");
+    expect((await getFeedHealth()).mode).toBe("API");
+    const third = await runProductFeed("test");
+    expect(third).toMatchObject({ mode: "APIFY", fallback: { switched: true } });
+    expect(await getFeedHealth()).toMatchObject({ mode: "APIFY", consecutiveFailures: 3 });
+  });
+
+  it("in Apify mode the API is not called, the engine's fresh products are mirrored (photo and category required), and nothing switches back by itself", async () => {
+    fail();
+    for (let i = 0; i < 3; i++) await runProductFeed("test");
+    const brand = await db.commerceBrand.create({ data: { name: "Acme", slug: "acme", officialDomain: "acme.com", categories: ["laptops"] } });
+    const mk = async (n: string, over: { image?: boolean; categories?: string[]; observedDaysAgo?: number } = {}) => {
+      const p = await db.commerceProduct.create({ data: { canonicalUrl: `https://acme.com/p/${n}`, name: `Acme ${n}`, brandId: brand.id, observedAt: new Date(), data: over.image === false ? {} : { productImages: [{ src: `https://acme.com/img/${n}.jpg`, alt: null, source: "json-ld" }] } } });
+      await db.commerceOffer.create({ data: { productId: p.id, seller: "Acme", sellerType: "MANUFACTURER", destinationUrl: `https://acme.com/p/${n}`, price: 899, currency: "USD", observedAt: new Date(Date.now() - (over.observedDaysAgo ?? 3) * 86_400_000), status: "FRESH" } });
+    };
+    await mk("Book 14");
+    await mk("No Photo", { image: false });
+    await mk("Old", { observedDaysAgo: 30 });
+    stub.requests.length = 0;
+    reply = () => ({ body: { deals: [deal()] } }); // the API recovers, but nothing calls it
+    const r = await runProductFeed("test");
+    expect(stub.requests).toHaveLength(0);
+    expect(r).toMatchObject({ status: "OK", mode: "APIFY", fallback: { mirrored: 1 } });
+    const shown = await feedProductsForCategory("laptops");
+    expect(shown.map((h) => h.name)).toEqual(["Acme Book 14"]);
+    expect(shown[0]).toMatchObject({ seller: "Acme", image: "https://acme.com/img/Book 14.jpg".replace(" ", "%20"), category: "Laptops" });
+    expect((await getFeedHealth()).mode).toBe("APIFY");
+    // Only the explicit switch puts the feed back on the API.
+    await useApiAgain("test");
+    expect(await runProductFeed("test")).toMatchObject({ status: "OK", mode: "API" });
+    expect(stub.requests.length).toBeGreaterThan(0);
   });
 });

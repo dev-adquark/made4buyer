@@ -6,6 +6,7 @@ import { normalizePriceHit, resultList, type PriceHit } from "@/lib/price-search
 import { displayText } from "@/lib/public/display";
 import { CATEGORY_BY_SLUG } from "@/lib/taxonomy/definitions";
 import { CATEGORY_QUERIES } from "./categories";
+import { APIFY_MAX_AGE_DAYS, getFeedHealth, mirrorApifyProducts, recordApiRun, startApifyFallback } from "./fallback";
 
 /**
  * Daily product feed (job "daily-products"): reads the owner's price API deals feed once a day and
@@ -136,10 +137,27 @@ async function syncCategories(key: string, budgetMs: number) {
   return out;
 }
 
-/** The job: the deals feed, then the products of every category. Never throws for a feed problem (returns a status). */
-export async function runProductFeed(trigger: string): Promise<FeedRunResult> {
+/**
+ * The daily job. API mode: the price API (deals feed, then every category), counting runs that bring
+ * no valid product; three in a row switch to Apify mode (lib/feed/fallback.ts). Apify mode: the API is
+ * not called; the products the Apify commerce engine scraped are mirrored instead.
+ */
+export async function runProductFeed(trigger: string): Promise<FeedRunResult & { mode?: string; fallback?: unknown }> {
   const key = config.productFeed.key();
   if (!key) return { status: "NOT_CONFIGURED", reason: "RIGHTPRICE_API_KEY is not set", trigger };
+  const health = await getFeedHealth();
+  if (health.mode === "APIFY") {
+    const mirrored = await mirrorApifyProducts();
+    return { status: "OK", mode: "APIFY", reason: `price API switched off since ${health.switchedAt} (${health.lastError ?? "failed 3 runs in a row"}); products come from the Apify engine. Admin → Jobs → product-feed-use-api returns to the API.`, fallback: mirrored, trigger };
+  }
+  const result = await runApiFeed(key, trigger);
+  const ok = result.status === "OK";
+  const counted = await recordApiRun(ok, ok ? null : (result.reason ?? result.status), trigger);
+  if (counted.switched) return { ...result, mode: "APIFY", fallback: { switched: true, apify: await startApifyFallback(trigger), mirrored: await mirrorApifyProducts() } };
+  return { ...result, mode: "API", ...(ok ? {} : { fallback: { consecutiveFailures: counted.failures, switchesAt: 3 } }) };
+}
+
+async function runApiFeed(key: string, trigger: string): Promise<FeedRunResult> {
   const started = Date.now();
   const u = new URL(`${config.productFeed.base()}/deals`);
   u.searchParams.set("limit", String(config.productFeed.limit()));
@@ -161,7 +179,9 @@ export async function runProductFeed(trigger: string): Promise<FeedRunResult> {
   return { status: "OK", fetched: raws.length, valid: rows.length, added: saved.added, updated: saved.updated, skipped: raws.length - rows.length, categories, trigger };
 }
 
-const sinceDate = () => new Date(Date.now() - config.productFeed.maxAgeDays() * 86_400_000);
+const daysAgo = (d: number) => new Date(Date.now() - d * 86_400_000);
+/** Products shown: API products seen within the feed window, Apify products within the (longer) Apify window. */
+const visibleWhere = () => ({ OR: [{ source: "API", lastSeenAt: { gte: daysAgo(config.productFeed.maxAgeDays()) } }, { source: "APIFY", lastSeenAt: { gte: daysAgo(APIFY_MAX_AGE_DAYS) } }] });
 
 type StoredFeedProduct = { title: string; brand: string | null; store: string; price: number; listPrice: number | null; currency: string; url: string; lastSeenAt: Date; image: string | null; rating: number | null; reviews: number | null; category: string | null; inStock: boolean | null };
 
@@ -177,7 +197,7 @@ export async function searchFeedProducts(rawQuery: string, limit = 40): Promise<
   if (!words.length) return [];
   try {
     const rows = await db.feedProduct.findMany({
-      where: { lastSeenAt: { gte: sinceDate() }, image: { not: null }, AND: words.map((w) => ({ OR: forms(w).flatMap((f) => [{ title: { contains: f, mode: "insensitive" as const } }, { brand: { contains: f, mode: "insensitive" as const } }]) })) },
+      where: { ...visibleWhere(), image: { not: null }, AND: words.map((w) => ({ OR: forms(w).flatMap((f) => [{ title: { contains: f, mode: "insensitive" as const } }, { brand: { contains: f, mode: "insensitive" as const } }]) })) },
       orderBy: [{ lastSeenAt: "desc" }, { reviews: { sort: "desc", nulls: "last" } }],
       take: limit,
     });
@@ -191,7 +211,7 @@ export async function searchFeedProducts(rawQuery: string, limit = 40): Promise<
 /** Products synced for one site category (most reviewed first); the Find my match page shows these when the category has no reviews. */
 export async function feedProductsForCategory(slug: string, limit = 60): Promise<PriceHit[]> {
   try {
-    const rows = await db.feedProduct.findMany({ where: { categorySlug: slug, lastSeenAt: { gte: sinceDate() }, image: { not: null } }, orderBy: [{ reviews: { sort: "desc", nulls: "last" } }, { lastSeenAt: "desc" }], take: limit });
+    const rows = await db.feedProduct.findMany({ where: { ...visibleWhere(), categorySlug: slug, image: { not: null } }, orderBy: [{ reviews: { sort: "desc", nulls: "last" } }, { lastSeenAt: "desc" }], take: limit });
     return rows.flatMap((r) => toHit(r) ?? []);
   } catch (error) {
     log.warn("feed category lookup failed", { error });
@@ -201,7 +221,7 @@ export async function feedProductsForCategory(slug: string, limit = 60): Promise
 
 /** The newest products for the Products page. */
 export async function latestFeedProducts(limit = 120): Promise<Array<PriceHit & { addedAt: string }>> {
-  const rows = await db.feedProduct.findMany({ where: { lastSeenAt: { gte: sinceDate() }, image: { not: null } }, orderBy: [{ firstSeenAt: "desc" }, { reviews: { sort: "desc", nulls: "last" } }], take: limit });
+  const rows = await db.feedProduct.findMany({ where: { ...visibleWhere(), image: { not: null } }, orderBy: [{ firstSeenAt: "desc" }, { reviews: { sort: "desc", nulls: "last" } }], take: limit });
   return rows.flatMap((r) => {
     const h = toHit(r);
     return h ? [{ ...h, addedAt: r.firstSeenAt.toISOString() }] : [];

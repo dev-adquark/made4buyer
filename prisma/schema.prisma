@@ -1452,6 +1452,8 @@ model FeedProduct {
   category    String?
   /// The site category (lib/taxonomy) this product was synced for; null for general deals-feed products.
   categorySlug String?
+  /// API = the price API feed; APIFY = mirrored from the Apify commerce engine while the API is switched off (lib/feed/fallback.ts).
+  source      String   @default("API")
   image       String?
   url         String
   price       Float

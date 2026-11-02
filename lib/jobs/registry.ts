@@ -19,6 +19,7 @@ import { pruneVerificationEvents } from "@/lib/commerce/verification-events";
 import { continueWeeklyRefresh, runWeeklyRefresh } from "@/lib/commerce/weekly-refresh";
 import { allowed, type SwitchKey } from "@/lib/automation/settings";
 import { runDailyArticle } from "@/lib/automation/daily-article";
+import { useApiAgain } from "@/lib/feed/fallback";
 import { runProductFeed } from "@/lib/feed/products";
 import { runImageBackfillWithCorrection } from "@/lib/images/hero-correction";
 import { runImageIntegrity } from "@/lib/images/integrity";
@@ -82,6 +83,8 @@ export const JOBS = {
   "daily-article": { lockTtlMs: 6 * 60_000, run: (trigger: string) => runDailyArticle(trigger), locked: true },
   // Daily product feed (lib/feed/products.ts): one plain GET of the owner's deals feed, then upserts.
   "daily-products": { lockTtlMs: 8 * 60_000, run: (trigger: string) => runProductFeed(trigger), locked: true },
+  // Not scheduled: Admin → Jobs → Run now puts the product feed back on the price API after an Apify switch.
+  "product-feed-use-api": { lockTtlMs: 60_000, run: (trigger: string) => useApiAgain(trigger), locked: true },
   "reclassify-content": { lockTtlMs: 20 * 60_000, run: (trigger: string) => runReclassify(trigger), locked: true },
   "fix-title-years": { lockTtlMs: 10 * 60_000, run: (trigger: string) => runTitleYearFix(trigger), locked: true },
   "enrich-images": { lockTtlMs: 20 * 60_000, run: (trigger: string) => runImageBackfillWithCorrection(trigger, { limit: 60, pauseMs: 250 }), locked: true },
