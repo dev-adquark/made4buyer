@@ -189,6 +189,10 @@
     {
       "path": "/api/cron/daily-article",
       "schedule": "30 2 * * 1"
+    },
+    {
+      "path": "/api/cron/daily-products",
+      "schedule": "20 4 * * *"
     }
   ]
 }

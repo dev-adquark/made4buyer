@@ -9,6 +9,7 @@ import { ReviewGrid } from "@/components/review-card";
 import SearchCombobox from "@/components/search-combobox";
 import TrackOnce from "@/components/track-once";
 import type { SearchKind } from "@/lib/public/queries";
+import { searchFeedProducts } from "@/lib/feed/products";
 import { searchPrices } from "@/lib/price-search/client";
 import { searchCommerce, type CommerceSearch } from "@/lib/public/search";
 import { themeStyle } from "@/lib/taxonomy/themes";
@@ -48,14 +49,16 @@ export function searchType(raw: string | undefined): TypeValue {
 export async function SearchView({ q, type }: { q: string; type: TypeValue }) {
   const contentType = type === "DEALS" ? null : type;
   const commerceWanted = q.length >= 2 && (type === null || type === "DEALS");
-  const [results, groups, categories, commerce, priced] = await Promise.all([
+  const [results, groups, categories, commerce, priced, feedHits] = await Promise.all([
     q && type !== "DEALS" ? cachedSearchReviews(q, contentType) : Promise.resolve([]),
     q.length >= 2 ? cachedSearchGroups(q) : Promise.resolve(null),
     cachedCategoryCounts(),
     commerceWanted ? searchCommerce(q).catch(() => NO_COMMERCE) : Promise.resolve(NO_COMMERCE),
     commerceWanted ? searchPrices(q) : Promise.resolve(null),
+    commerceWanted ? searchFeedProducts(q) : Promise.resolve([]),
   ]);
-  const priceHits = priced?.hits ?? [];
+  // Products already on the site first, then what the live price search found for this query (one entry per product and seller).
+  const priceHits = [...feedHits, ...(priced?.hits ?? [])].filter((h, i, all) => all.findIndex((x) => x.name.toLowerCase() === h.name.toLowerCase() && x.seller === h.seller) === i).slice(0, 24);
   const reviews = results.filter((r) => r.kind === "REVIEW");
   const comparisons = results.filter((r) => r.kind === "COMPARISON");
   const guides = results.filter((r) => r.kind === "AI_GUIDE" || r.kind === "BUYING_GUIDE");

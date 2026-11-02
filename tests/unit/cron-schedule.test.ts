@@ -33,6 +33,7 @@ describe("next / previous run (UTC)", () => {
   const COST_FREE_EXEMPT: Record<string, [string, string]> = {
     "/api/cron/commerce-direct-crawl": ["*", "*"],
     "/api/cron/deal-price-recheck": ["*", "*"],
+    "/api/cron/daily-products": ["*", "*"],
   };
 
   it("every vercel.json schedule is cost-free-job cadence, weekly (Monday-only) or biweekly (the 1st and 15th), never more often than that", () => {

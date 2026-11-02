@@ -48,6 +48,15 @@ export const config = {
    * searches. Server-side only. Not configured = the site simply shows no price results.
    * The engine is called with the query in `queryParam` (GET) or as JSON { [queryParam]: q, limit } (POST).
    */
+  /** The daily product feed (lib/feed/products.ts): the owner's price API, deals endpoint. */
+  productFeed: {
+    base: () => (str("RIGHTPRICE_API_BASE") ?? "https://rightprice.site/api/v1").replace(/\/+$/, ""),
+    key: () => str("RIGHTPRICE_API_KEY") ?? str("PRICE_SEARCH_API_KEY"),
+    limit: () => num("PRODUCT_FEED_LIMIT", 500, 1, 500),
+    /** Feed products last seen longer ago than this are not shown. */
+    maxAgeDays: () => num("PRODUCT_FEED_MAX_AGE_DAYS", 7, 1, 60),
+  },
+
   priceSearch: {
     url: () => str("PRICE_SEARCH_API_URL"),
     key: () => str("PRICE_SEARCH_API_KEY"),
@@ -218,6 +227,7 @@ export function integrationStatus() {
     contentApi: state(Boolean(config.contentApi.url())),
     apify: state(Boolean(config.apify.token())),
     priceSearch: state(Boolean(config.priceSearch.url())),
+    productFeed: state(Boolean(config.productFeed.key())),
     aiGuides: state(Boolean(config.aiGuides.url() && config.aiGuides.key())),
     imageProvider: state(Boolean(config.images.enrichmentUrl() || config.images.pexelsKey())),
     imageCdn: state(Boolean(config.images.cdnTemplate())),

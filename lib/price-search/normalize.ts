@@ -100,7 +100,7 @@ export function normalizePriceHit(raw: unknown, now = Date.now(), maxAgeMs?: num
   const seller = sellerOf(raw, url);
   if (!priceText || !seller) return null;
   // A stated time must be within the price window; no stated time is shown without any "checked" claim.
-  const checked = displayDate(pick(raw, ["checkedAt", "checked_at", "updatedAt", "updated_at", "observedAt", "observed_at", "lastChecked", "last_checked"]));
+  const checked = displayDate(pick(raw, ["checkedAt", "checked_at", "updatedAt", "updated_at", "observedAt", "observed_at", "lastChecked", "last_checked", "lastSeen", "last_seen"]));
   if (checked && maxAgeMs !== undefined && now - checked.getTime() > maxAgeMs) return null;
   const rawList = pick(raw, ["listPrice", "list_price", "originalPrice", "original_price", "regularPrice", "regular_price", "wasPrice", "was_price", "compareAtPrice", "compare_at_price"]);
   const list = amount(rawList);

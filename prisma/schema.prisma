@@ -1437,3 +1437,32 @@ model CommerceVerificationEvent {
   @@index([kind, checkedAt])
   @@map("commerce_verification_events")
 }
+
+/// A product from the daily product feed (lib/feed/products.ts). Refreshed once a day by the
+/// "daily-products" job and searched alongside live price results. Never deleted: rows not seen
+/// in the feed for a week simply stop being shown.
+model FeedProduct {
+  id          String   @id @default(cuid())
+  /// store:market:productKey, the feed's own identity for the product.
+  externalKey String   @unique
+  store       String
+  market      String
+  title       String
+  brand       String?
+  category    String?
+  image       String?
+  url         String
+  price       Float
+  listPrice   Float?
+  currency    String
+  rating      Float?
+  reviews     Int?
+  inStock     Boolean?
+  /// When the feed last saw this product.
+  lastSeenAt  DateTime
+  firstSeenAt DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([lastSeenAt])
+  @@map("feed_products")
+}
