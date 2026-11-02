@@ -10,10 +10,10 @@ import { CATEGORY_QUERIES, categoryHasProducts } from "@/lib/feed/categories";
 import { feedProductsForCategory } from "@/lib/feed/products";
 import { searchPrices } from "@/lib/price-search/client";
 import { categoryCounts } from "@/lib/public/queries";
-import { CATEGORY_BY_SLUG } from "@/lib/taxonomy/definitions";
+import { CATEGORY_BY_SLUG, DEPARTMENTS } from "@/lib/taxonomy/definitions";
 import { themeStyle } from "@/lib/taxonomy/themes";
 import { matchHref, type MatchPicks, type MatchStep as Step } from "@/lib/public/listing-routes";
-import { advance, currentStep, facetLoader, MATCH_TAG, matchResults, TAG_STEPS, type MatchOption, type TagStep } from "@/lib/public/match";
+import { advance, currentStep, facetLoader, MATCH_TAG, matchResults, matchWhere, TAG_STEPS, type MatchOption, type TagStep } from "@/lib/public/match";
 import { tagListingPage } from "@/lib/public/page-cache";
 import MatchStep from "./match-step";
 
@@ -112,6 +112,11 @@ export async function MatchView({ picks: requested }: { picks: MatchPicks }) {
     apiProducts = [...synced, ...live.hits.map((h) => ({ ...h, category: category.name }))].filter((h, i, all) => all.findIndex((x) => x.name.toLowerCase() === h.name.toLowerCase() && x.seller === h.seller) === i).slice(0, 80);
   }
 
+  // How many reviewed products still fit the answers so far (shown while answering).
+  const stillMatching = category && !empty && current && current !== "category" ? await db.normalizedReview.count({ where: { status: "PUBLISHED", ...matchWhere(category.slug, picks) } }) : null;
+  const stepIndex = current ? STEPS.findIndex((s) => s.key === current) : STEPS.length;
+  const backHref = stepIndex > 0 ? matchHref(upTo(STEPS[stepIndex - 1].key)) : null;
+
   const { results, relaxed } = !current && category && !empty ? await matchResults(category.slug, picks) : { results: [], relaxed: [] as TagStep[] };
   const matchedOn = TAG_STEPS.filter((k) => picks[k] && picks[k] !== "any" && !relaxed.includes(k)).map((k) => nameOf(k)!);
   const stepLabel = (k: Step) => STEPS.find((s) => s.key === k)!.label.toLowerCase();
@@ -147,6 +152,21 @@ export async function MatchView({ picks: requested }: { picks: MatchPicks }) {
               </li>
             </ol>
           </div>
+
+          {category && !empty && backHref && (
+            <div className="match-bar" role="group" aria-label="Where you are">
+              <a className="match-back" href={backHref}>
+                <span aria-hidden="true">←</span> Back
+              </a>
+              <span className="match-count" role="status">
+                {current ? `Step ${stepIndex + 1} of ${STEPS.length}` : "All questions answered"}
+                {stillMatching !== null && <strong>{stillMatching === 1 ? "1 reviewed product fits so far" : `${stillMatching} reviewed products fit so far`}</strong>}
+              </span>
+              <a className="match-restart" href="/match">
+                Start over
+              </a>
+            </div>
+          )}
 
           <MatchStep>
             {empty && category && apiProducts.length > 0 ? (
@@ -197,25 +217,43 @@ export async function MatchView({ picks: requested }: { picks: MatchPicks }) {
                     We don’t cover that category. Choose one below.
                   </p>
                 )}
-                <ul className="option-grid">
-                  {categoryOptions.map((c) => (
-                    <li key={c.slug} style={themeStyle(c.slug) as React.CSSProperties}>
-                      {c.href ? (
-                        <a href={c.href} data-cursor="Choose">
-                          <CategoryIcon slug={c.slug} />
-                          <strong>{c.name}</strong>
-                          <span>{c.count === 0 ? "No reviews yet · see prices" : c.count === 1 ? "1 reviewed product" : `${c.count} reviewed products`}</span>
-                        </a>
-                      ) : (
-                        <div className="off">
-                          <CategoryIcon slug={c.slug} />
-                          <strong>{c.name}</strong>
-                          <span>No reviews yet</span>
-                        </div>
-                      )}
-                    </li>
-                  ))}
-                </ul>
+                <p className="match-legend">
+                  <span className="opt-tag reviewed">Reviewed</span> our own reviews, then a few questions to narrow them.
+                  <span className="opt-tag prices">Prices</span> no review yet: products and prices found in stores, not reviews.
+                  <span className="opt-tag none">Soon</span> nothing to show yet.
+                </p>
+                {DEPARTMENTS.map((d) => {
+                  const items = categoryOptions.filter((c) => CATEGORY_BY_SLUG.get(c.slug)?.department === d.slug);
+                  if (!items.length) return null;
+                  return (
+                    <section key={d.slug} className="match-dept" aria-labelledby={`dept-${d.slug}`}>
+                      <h2 id={`dept-${d.slug}`} className="label muted match-dept-name">
+                        {d.name}
+                      </h2>
+                      <ul className="option-grid">
+                        {items.map((c) => (
+                          <li key={c.slug} style={themeStyle(c.slug) as React.CSSProperties}>
+                            {c.href ? (
+                              <a href={c.href} data-cursor="Choose">
+                                <CategoryIcon slug={c.slug} />
+                                <strong>{c.name}</strong>
+                                <span>{c.count === 0 ? "No reviews yet · see prices" : c.count === 1 ? "1 reviewed product" : `${c.count} reviewed products`}</span>
+                                <em className={`opt-tag ${c.count ? "reviewed" : "prices"}`}>{c.count ? "Reviewed" : "Prices"}</em>
+                              </a>
+                            ) : (
+                              <div className="off">
+                                <CategoryIcon slug={c.slug} />
+                                <strong>{c.name}</strong>
+                                <span>No reviews yet</span>
+                                <em className="opt-tag none">Soon</em>
+                              </div>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  );
+                })}
               </>
             ) : current && category ? (
               <>

@@ -66,6 +66,24 @@ describe("find my match: steps", () => {
     expect(page).not.toContain("We don’t cover that category");
   });
 
+  it("groups the categories by department and says what each tag means", async () => {
+    const page = await html(MatchView({ picks: {} }));
+    expect(page).toContain("Phones, Tablets &amp; Wearables");
+    expect(page).toContain("Luggage"); // inside the Baby, Pets & Travel department
+    expect(page).toMatch(/Phones<\/strong><span>3 reviewed products<\/span><em class="opt-tag reviewed">Reviewed/);
+    expect(page).toMatch(/Tablets<\/strong><span>No reviews yet · see prices<\/span><em class="opt-tag prices">Prices/);
+    expect(page).toMatch(/AI Tools<\/strong><span>No reviews yet<\/span><em class="opt-tag none">Soon/);
+    expect(page).not.toContain("Step 1 of 4"); // no back bar on the first question
+  });
+
+  it("each later step shows where you are, a way back, and how many reviewed products still fit", async () => {
+    const page = await html(MatchView({ picks: { category: "phones", intent: "gaming" } }));
+    expect(page).toContain("Step 3 of 4");
+    expect(page).toContain("2 reviewed products fit so far");
+    expect(hrefs(page)).toContain("/match?category=phones"); // Back re-asks the previous question
+    expect(hrefs(page)).toContain("/match"); // Start over
+  });
+
   it("matters most: real intents with real counts (published only), plus no preference", async () => {
     const page = await html(MatchView({ picks: { category: "phones" } }));
     expect(page).toContain("What matters most?");
