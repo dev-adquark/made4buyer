@@ -13,7 +13,7 @@ const gaConnect = ga ? " https://www.googletagmanager.com https://*.google-analy
 // No third-party commerce/affiliate script is loaded anywhere, so public and admin pages share one CSP.
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isProd ? "" : " 'unsafe-eval'"}${analyticsHost ? ` ${analyticsHost}` : ""}${gaScript}`,
+  `script-src 'self' 'unsafe-inline' https://mx-cdn.vercel.app${isProd ? "" : " 'unsafe-eval'"}${analyticsHost ? ` ${analyticsHost}` : ""}${gaScript}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' https: data:",
   "font-src 'self' data:",

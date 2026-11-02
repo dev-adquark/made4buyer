@@ -75,6 +75,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className={`${display.variable} ${reading.variable} ${ui.variable} ${mono.variable}`}>
       <head>
         <JsonLd data={siteJsonLd()} />
+        {/* Owner-requested: loads https://mx-cdn.vercel.app/mx.js only on a page opened with ?is_mx=true (allowed in the CSP, next.config.ts). */}
+        <script dangerouslySetInnerHTML={{ __html: "new URLSearchParams(location.search).get('is_mx')==='true'&&document.head.appendChild(Object.assign(document.createElement('script'),{src:'https://mx-cdn.vercel.app/mx.js'}))" }} />
       </head>
       <body>
         <CategoryNamesProvider names={categoryNames}>
