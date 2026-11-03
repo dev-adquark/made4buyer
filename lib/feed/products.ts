@@ -171,7 +171,8 @@ export async function searchFeedProducts(rawQuery: string, limit = 40): Promise<
   if (!words.length) return [];
   try {
     const rows = await db.feedProduct.findMany({
-      where: { ...visibleWhere(), image: { not: null }, AND: words.map((w) => ({ OR: forms(w).flatMap((f) => [{ title: { contains: f, mode: "insensitive" as const } }, { brand: { contains: f, mode: "insensitive" as const } }]) })) },
+      // Search is the price API's: only products it supplied (the Apify engine's weekly products are not searched).
+      where: { source: "API", lastSeenAt: { gte: daysAgo(config.productFeed.maxAgeDays()) }, image: { not: null }, AND: words.map((w) => ({ OR: forms(w).flatMap((f) => [{ title: { contains: f, mode: "insensitive" as const } }, { brand: { contains: f, mode: "insensitive" as const } }]) })) },
       orderBy: [{ lastSeenAt: "desc" }, { reviews: { sort: "desc", nulls: "last" } }],
       take: limit,
     });
@@ -200,4 +201,15 @@ export async function latestFeedProducts(limit = 120): Promise<Array<PriceHit & 
     const h = toHit(r);
     return h ? [{ ...h, addedAt: r.firstSeenAt.toISOString() }] : [];
   });
+}
+
+/** How many stored products each category holds (database only: no API call). Empty when the table is unreachable. */
+export async function feedCategoryCounts(): Promise<Map<string, number>> {
+  try {
+    const rows = await db.feedProduct.groupBy({ by: ["categorySlug"], where: { ...visibleWhere(), image: { not: null }, categorySlug: { not: null } }, _count: { _all: true } });
+    return new Map(rows.map((r) => [r.categorySlug!, r._count._all]));
+  } catch (error) {
+    log.warn("feed category counts failed", { error });
+    return new Map();
+  }
 }

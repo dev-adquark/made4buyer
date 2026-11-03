@@ -87,10 +87,16 @@ function currencyOf(item: Obj, rawPrice: unknown): string | null {
 }
 
 /** The seller named by the engine, else the link's host without "www." (a result always says where it is sold). */
+/** A seller name without marketplace promotion ("..::Fast Shipping::..", "[Serial Recorded]") and at most 40 characters. */
+export function tidySeller(name: string): string {
+  const cut = name.split(/\s*\.{2,}\s*:{1,}|\s+::|\s*\[[^\]]*\]/)[0].trim() || name.trim();
+  return cut.length > 40 ? `${cut.slice(0, 39).trimEnd()}…` : cut;
+}
+
 function sellerOf(item: Obj, url: string): string | null {
   const named = pick(item, ["seller", "store", "merchant", "retailer", "shop", "vendor", "source_name"]);
   const text = displayText(isObj(named) ? pick(named, ["name", "title"]) : named);
-  if (text) return text;
+  if (text) return tidySeller(text);
   try {
     return new URL(url).hostname.replace(/^www\./, "");
   } catch {

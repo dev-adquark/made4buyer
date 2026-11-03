@@ -6,7 +6,7 @@ import { MatchView, matchMetadataFor } from "../../match-view";
 
 /** /match?category=…&intent=…&platform=…&tier=… (rewritten here by proxy.ts), cached per set of answers (ISR, 1 hours, purged on publish). */
 export const revalidate = 3600;
-export const maxDuration = 30; // a new price query takes the engine ~4-6 s
+export const maxDuration = 30; // database reads only: no price API call
 
 type Props = { params: Promise<{ state: string }> };
 const picksOf = async ({ params }: Props) => decodeMatchState((await params).state, (slug) => CATEGORY_BY_SLUG.has(slug));

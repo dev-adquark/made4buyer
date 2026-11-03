@@ -1,8 +1,10 @@
 import type { ReactElement } from "react";
 import { prerender } from "react-dom/static";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TagType } from "@prisma/client";
 import { db } from "@/lib/db";
+import { CATEGORY_BY_SLUG } from "@/lib/taxonomy/definitions";
+import { parseMatchQuery } from "@/lib/public/listing-routes";
 import { findMatches } from "@/lib/public/match-engine";
 import { priceTier } from "@/lib/public/match";
 import { seedTaxonomy } from "@/lib/taxonomy/persist";
@@ -58,10 +60,9 @@ describe("find my match: steps", () => {
     expect(links).toContain("/match?category=phones");
     expect(links).toContain("/match?category=luggage-travel&intent=any&platform=any&tier=any");
     expect(links).toContain("/match?category=security-software");
-    // No reviews, but the price API has products for it: the category opens its products.
-    expect(links).toContain("/match?category=tablets");
-    // No reviews and nothing to look up (software with no retail product): not a link.
-    expect(links.some((h) => h.includes("category=ai-tools"))).toBe(false);
+    // No reviews and no stored products: the tile opens the category page (every option works; no API call).
+    expect(hrefs(page)).toContain("/category/tablets");
+    expect(hrefs(page)).toContain("/category/ai-tools");
     expect(page).toContain("No reviews yet");
     expect(page).not.toContain("We don’t cover that category");
   });
@@ -71,8 +72,8 @@ describe("find my match: steps", () => {
     expect(page).toContain("Phones, Tablets &amp; Wearables");
     expect(page).toContain("Luggage"); // inside the Baby, Pets & Travel department
     expect(page).toMatch(/Phones<\/strong><span>3 reviewed products<\/span><em class="opt-tag reviewed">Reviewed/);
-    expect(page).toMatch(/Tablets<\/strong><span>No reviews yet · see prices<\/span><em class="opt-tag prices">Prices/);
-    expect(page).toMatch(/AI Tools<\/strong><span>No reviews yet<\/span><em class="opt-tag none">Soon/);
+    expect(page).toMatch(/Tablets<\/strong><span>No reviews yet · open the category<\/span><em class="opt-tag none">Browse/);
+    expect(page).toMatch(/AI Tools<\/strong><span>No reviews yet · open the category<\/span><em class="opt-tag none">Browse/);
     expect(page).not.toContain("Step 1 of 4"); // no back bar on the first question
   });
 
@@ -114,6 +115,48 @@ describe("find my match: steps", () => {
     expect(done).toContain("Budget: not available");
     expect(done).toContain("Not available");
     expect(cardTitles(done).sort()).toEqual(["Suitcase One", "Suitcase Two"]);
+  });
+});
+
+describe("find my match: every link and button leads somewhere that works", () => {
+  it("follows every /match link from the first screen to every result; each state renders and every other link is a real path", async () => {
+    const isCategory = (s: string) => CATEGORY_BY_SLUG.has(s);
+    const seen = new Set<string>();
+    const queue = ["/match"];
+    const others = new Set<string>();
+    while (queue.length && seen.size < 400) {
+      const href = queue.shift()!;
+      if (seen.has(href)) continue;
+      seen.add(href);
+      const u = new URL(href, "http://x");
+      const picks = parseMatchQuery(u.searchParams, isCategory);
+      const page = await html(MatchView({ picks }));
+      expect(page, href).toContain("<main");
+      expect(page, href).not.toMatch(/undefined|\[object Object\]|NaN/);
+      for (const h of hrefs(page)) {
+        if (h.startsWith("/match")) queue.push(h);
+        else if (h.startsWith("/") && !h.startsWith("//")) others.add(h.split(/[?#]/)[0]);
+        else expect(h, `${href} has a link that is not a site path`).toMatch(/^(#|https?:\/\/)/);
+      }
+    }
+    expect(queue.filter((h) => !seen.has(h))).toEqual([]); // every state was reached
+    expect(seen.size).toBeGreaterThan(30);
+    for (const o of others) expect(o, "a link to a page that does not exist").toMatch(/^\/(category|review|reviews|guides|match|search|compare|deals|products|$)/);
+  });
+});
+
+describe("find my match: clicking an option never calls an outside API", () => {
+  it("renders every step and a category without reviews from the database only", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("no outside call allowed"));
+    try {
+      for (const picks of [{}, { category: "tablets" }, { category: "phones" }, { category: "phones", intent: "any" }, { category: "ai-tools" }]) {
+        const page = await html(MatchView({ picks }));
+        expect(page.length).toBeGreaterThan(500);
+      }
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });
 

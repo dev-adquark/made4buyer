@@ -5,9 +5,7 @@ import CategoryIcon from "@/components/category-icon";
 import EmptyState from "@/components/empty-state";
 import PriceSearchResults from "@/components/price-search-results";
 import { db } from "@/lib/db";
-import { CATEGORY_QUERIES, categoryHasProducts } from "@/lib/feed/categories";
-import { feedProductsForCategory } from "@/lib/feed/products";
-import { searchPrices } from "@/lib/price-search/client";
+import { feedCategoryCounts, feedProductsForCategory } from "@/lib/feed/products";
 import { findMatches } from "@/lib/public/match-engine";
 import { categoryCounts } from "@/lib/public/queries";
 import { CATEGORY_BY_SLUG, DEPARTMENTS } from "@/lib/taxonomy/definitions";
@@ -103,18 +101,20 @@ export async function MatchView({ picks: requested }: { picks: MatchPicks }) {
     options = await Promise.all(f[current].map(async (o) => ({ ...o, href: matchHref(await advance({ ...picks, [current]: o.slug }, facets)) })));
     skipHref = matchHref(await advance({ ...picks, [current]: "any" }, facets));
   }
-  // A category with reviews goes on to the questions; one without reviews opens its products from the price API.
+  // A category with reviews goes on to the questions; every other one opens the products the site has stored for it (or its page).
+  // Clicking never calls the price API: everything here is read from the site's own database.
+  const stored = current === "category" ? await feedCategoryCounts() : new Map<string, number>();
   const categoryOptions =
     current === "category"
-      ? await Promise.all(counts.map(async (c) => ({ ...c, href: c.count ? matchHref(await advance({ category: c.slug }, facetLoader(c.slug))) : categoryHasProducts(c.slug) ? matchHref({ category: c.slug }) : null })))
+      ? await Promise.all(counts.map(async (c) => ({ ...c, href: c.count ? matchHref(await advance({ category: c.slug }, facetLoader(c.slug))) : stored.get(c.slug) ? matchHref({ category: c.slug }) : `/category/${c.slug}` })))
       : [];
-  // Nothing reviewed in the chosen category: the products already synced for it, then what the price API finds for its keyword right now.
+  // Nothing reviewed in the chosen category: the products already stored for it (no API call).
   let apiProducts: Awaited<ReturnType<typeof feedProductsForCategory>> = [];
   let guides: Awaited<ReturnType<typeof findMatches>>["related"] = [];
-  if (empty && category && categoryHasProducts(category.slug)) {
-    const [synced, live, rel] = await Promise.all([feedProductsForCategory(category.slug), searchPrices(CATEGORY_QUERIES[category.slug][0]), findMatches(category.slug, { category: category.slug }, { take: 1 })]);
+  if (empty && category) {
+    const [synced, rel] = await Promise.all([feedProductsForCategory(category.slug), findMatches(category.slug, { category: category.slug }, { take: 1 })]);
     guides = rel.related;
-    apiProducts = [...synced, ...live.hits.map((h) => ({ ...h, category: category.name }))].filter((h, i, all) => all.findIndex((x) => x.name.toLowerCase() === h.name.toLowerCase() && x.seller === h.seller) === i).slice(0, 80);
+    apiProducts = synced.slice(0, 80);
   }
 
   // How many reviewed products still fit the answers so far (shown while answering).
@@ -225,7 +225,7 @@ export async function MatchView({ picks: requested }: { picks: MatchPicks }) {
                 <p className="match-legend">
                   <span className="opt-tag reviewed">Reviewed</span> our own reviews, then a few questions to narrow them.
                   <span className="opt-tag prices">Prices</span> no review yet: products and prices found in stores, not reviews.
-                  <span className="opt-tag none">Soon</span> nothing to show yet.
+                  <span className="opt-tag none">Browse</span> nothing stored yet: opens the category page.
                 </p>
                 {DEPARTMENTS.map((d) => {
                   const items = categoryOptions.filter((c) => CATEGORY_BY_SLUG.get(c.slug)?.department === d.slug);
@@ -242,8 +242,8 @@ export async function MatchView({ picks: requested }: { picks: MatchPicks }) {
                               <a href={c.href} data-cursor="Choose">
                                 <CategoryIcon slug={c.slug} />
                                 <strong>{c.name}</strong>
-                                <span>{c.count === 0 ? "No reviews yet · see prices" : c.count === 1 ? "1 reviewed product" : `${c.count} reviewed products`}</span>
-                                <em className={`opt-tag ${c.count ? "reviewed" : "prices"}`}>{c.count ? "Reviewed" : "Prices"}</em>
+                                <span>{c.count === 0 ? (c.href.startsWith("/match") ? "No reviews yet · see prices" : "No reviews yet · open the category") : c.count === 1 ? "1 reviewed product" : `${c.count} reviewed products`}</span>
+                                <em className={`opt-tag ${c.count ? "reviewed" : c.href.startsWith("/match") ? "prices" : "none"}`}>{c.count ? "Reviewed" : c.href.startsWith("/match") ? "Prices" : "Browse"}</em>
                               </a>
                             ) : (
                               <div className="off">
