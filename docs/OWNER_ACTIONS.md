@@ -149,13 +149,13 @@ stored affiliate link on the next run.
 
 ## 6a2. Daily product feed
 
-The job `daily-products` (04:20 UTC) reads the deals feed of your price API with `RIGHTPRICE_API_KEY`
+The job `daily-products` (weekly, Monday 04:20 UTC) reads the deals feed of your price API with `RIGHTPRICE_API_KEY`
 (`lib/feed/products.ts`) and adds every valid product to the `feed_products` table. They appear on
 `/products` and in `/search`. It also searches the API for each category (`lib/feed/categories.ts`), so a
 category with no reviews opens its products on Find my match. Nothing is deleted; a product not listed for 7 days stops showing.
 Admin → Jobs → `daily-products` → Run now to run it immediately.
 
-Fallback: three daily runs in a row that bring no valid product switch the feed to Apify mode
+Fallback: three weekly runs in a row that bring no valid product switch the feed to Apify mode
 (`lib/feed/fallback.ts`): the API is no longer called, one run of the existing Apify commerce engine
 is started (its monthly budget and switches apply), and the products that engine scrapes (its own
 biweekly schedule, unchanged) are mirrored into the feed every day. There is no automatic way back:

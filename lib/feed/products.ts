@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { chargeRunBudget } from "@/lib/ops/api-guard";
 import { config } from "@/lib/config";
 import { log } from "@/lib/log";
 import { safeFetch } from "@/lib/net/safe-fetch";
@@ -6,7 +7,7 @@ import { normalizePriceHit, resultList, type PriceHit } from "@/lib/price-search
 import { displayText } from "@/lib/public/display";
 import { CATEGORY_BY_SLUG } from "@/lib/taxonomy/definitions";
 import { CATEGORY_QUERIES } from "./categories";
-import { APIFY_MAX_AGE_DAYS, getFeedHealth, mirrorApifyProducts, recordApiRun, startApifyFallback } from "./fallback";
+import { APIFY_MAX_AGE_DAYS, getFeedHealth, MIN_DAYS_BETWEEN_RUNS, mirrorApifyProducts, recordApiRun, startApifyFallback } from "./fallback";
 
 /**
  * Daily product feed (job "daily-products"): reads the owner's price API deals feed once a day and
@@ -117,6 +118,13 @@ async function syncCategories(key: string, budgetMs: number) {
     const u = new URL(`${config.productFeed.base()}/search`);
     u.searchParams.set("q", query);
     u.searchParams.set("limit", "24");
+    // The run's $2 limit across all APIs: the search that would pass it is not made, nor any after it.
+    const over = chargeRunBudget("rightprice");
+    if (over) {
+      out.notReached = jobs.length - i;
+      log.warn("category product sync stopped", { code: over.code, reason: over.reason });
+      break;
+    }
     out.queries++;
     const res = await safeFetch(u.toString(), { headers: authed(key), timeoutMs: 30_000, maxRedirects: 2, readBody: true, maxBytes: 4_000_000 });
     try {
@@ -138,7 +146,7 @@ async function syncCategories(key: string, budgetMs: number) {
 }
 
 /**
- * The daily job. API mode: the price API (deals feed, then every category), counting runs that bring
+ * The weekly job (Monday; scheduled runs are at least 6 days apart). API mode: the price API (deals feed, then every category), counting runs that bring
  * no valid product; three in a row switch to Apify mode (lib/feed/fallback.ts). Apify mode: the API is
  * not called; the products the Apify commerce engine scraped are mirrored instead.
  */
@@ -150,6 +158,7 @@ export async function runProductFeed(trigger: string): Promise<FeedRunResult & {
     const mirrored = await mirrorApifyProducts();
     return { status: "OK", mode: "APIFY", reason: `price API switched off since ${health.switchedAt} (${health.lastError ?? "failed 3 runs in a row"}); products come from the Apify engine. Admin → Jobs → product-feed-use-api returns to the API.`, fallback: mirrored, trigger };
   }
+  if (trigger === "cron" && health.lastRunAt && Date.now() - Date.parse(health.lastRunAt) < MIN_DAYS_BETWEEN_RUNS * 86_400_000) return { status: "SKIPPED", mode: "API", reason: `not due: the last run was ${health.lastRunAt}; the feed runs once a week`, trigger };
   const result = await runApiFeed(key, trigger);
   const ok = result.status === "OK";
   const counted = await recordApiRun(ok, ok ? null : (result.reason ?? result.status), trigger);
@@ -161,6 +170,8 @@ async function runApiFeed(key: string, trigger: string): Promise<FeedRunResult> 
   const started = Date.now();
   const u = new URL(`${config.productFeed.base()}/deals`);
   u.searchParams.set("limit", String(config.productFeed.limit()));
+  const over = chargeRunBudget("rightprice");
+  if (over) return { status: "SKIPPED", reason: over.reason, trigger };
   const res = await safeFetch(u.toString(), { headers: authed(key), timeoutMs: 60_000, maxRedirects: 2, readBody: true, maxBytes: 8_000_000 });
   if (!res.ok || res.body == null) return { status: res.status === 401 || res.status === 403 ? "AUTH_FAILED" : "FAILED", reason: res.error ? `${res.error.kind}: ${res.error.message}` : `HTTP ${res.status}`, trigger };
   let body: unknown;

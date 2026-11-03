@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { log } from "@/lib/log";
-import { guardedApiCall, onceInInvocation, serial, withApiInvocation } from "@/lib/ops/api-guard";
+import { chargeRunBudget, guardedApiCall, onceInInvocation, RUN_BUDGET_USD, runBudget, runChargeCapUsd, serial, withApiInvocation } from "@/lib/ops/api-guard";
 import { resetDb } from "../support/db";
 
 // Mock calls only: no real API is called and no token is used.
@@ -97,5 +97,43 @@ describe("one result per invocation, no parallel calls", () => {
       });
     await Promise.all([call(), call(), call(), call()]);
     expect(max).toBe(1);
+  });
+});
+
+describe("the $2 run budget across all APIs", () => {
+  it("is $2, and a call that would pass it is skipped at once, as is every call after it (no retry, no second call)", async () => {
+    expect(RUN_BUDGET_USD).toBe(2);
+    const call = vi.fn(async () => "x");
+    await withApiInvocation(async () => {
+      const results = [];
+      for (let i = 0; i < 25; i++) results.push(await guardedApiCall({ api: "apify", unit: `start:brand:b${i}`, trigger: "test", estimatedUsd: 0.1, call }));
+      // 20 runs at an estimated $0.10 fill the budget exactly; the 21st and later are skipped.
+      expect(results.filter((r) => r.status === "OK")).toHaveLength(20);
+      expect(results.slice(20).every((r) => r.status === "SKIPPED" && r.code === "RUN_BUDGET_REACHED")).toBe(true);
+      expect(call).toHaveBeenCalledTimes(20);
+      expect(runBudget()).toMatchObject({ limitUsd: 2, remainingUsd: 0 });
+      expect(runChargeCapUsd()).toBe(0);
+    });
+  });
+
+  it("counts every API together: one expensive call leaves less for the next, whichever API it is", async () => {
+    await withApiInvocation(async () => {
+      expect(await guardedApiCall({ api: "keyword-to-blog", unit: "generate:a", trigger: "test", estimatedUsd: 1.5, call: async () => "post" })).toMatchObject({ status: "OK" });
+      expect(runChargeCapUsd()).toBe(0.5); // the most an Apify run started now may be allowed to charge
+      expect(await guardedApiCall({ api: "apify", unit: "start:brand:x", trigger: "test", estimatedUsd: 0.6, call: async () => "run" })).toMatchObject({ status: "SKIPPED", code: "RUN_BUDGET_REACHED" });
+      expect(chargeRunBudget("rewrite", 0.5)).toBeNull();
+      expect(chargeRunBudget("rewrite", 0.01)).toMatchObject({ code: "RUN_BUDGET_REACHED" });
+    });
+  });
+
+  it("a skipped duplicate costs nothing, and each job run starts with a fresh $2", async () => {
+    await withApiInvocation(async () => {
+      const first = await guardedApiCall({ api: "apify", unit: "start:brand:d", idempotencyBasis: "b1", trigger: "test", estimatedUsd: 0.4, call: async () => "run" });
+      const dup = await guardedApiCall({ api: "apify", unit: "start:brand:d", idempotencyBasis: "b1", trigger: "test", estimatedUsd: 0.4, call: async () => "run" });
+      expect(first.status).toBe("OK");
+      expect(dup).toMatchObject({ status: "SKIPPED", code: "DUPLICATE_CALL" });
+      expect(runBudget().spentUsd).toBeCloseTo(0.4);
+    });
+    await withApiInvocation(async () => expect(runBudget().spentUsd).toBe(0));
   });
 });

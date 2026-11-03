@@ -164,27 +164,27 @@
     },
     {
       "path": "/api/cron/commerce-direct-crawl",
-      "schedule": "30 5 * * *"
+      "schedule": "30 5 * * 1"
     },
     {
       "path": "/api/cron/commerce-direct-crawl?pass=pm",
-      "schedule": "30 17 * * *"
+      "schedule": "30 17 * * 1"
     },
     {
       "path": "/api/cron/deal-price-recheck",
-      "schedule": "15 1 * * *"
+      "schedule": "15 1 * * 1"
     },
     {
       "path": "/api/cron/deal-price-recheck?pass=2",
-      "schedule": "15 7 * * *"
+      "schedule": "15 7 * * 1"
     },
     {
       "path": "/api/cron/deal-price-recheck?pass=3",
-      "schedule": "15 13 * * *"
+      "schedule": "15 13 * * 1"
     },
     {
       "path": "/api/cron/deal-price-recheck?pass=4",
-      "schedule": "15 19 * * *"
+      "schedule": "15 19 * * 1"
     },
     {
       "path": "/api/cron/daily-article",
@@ -192,7 +192,7 @@
     },
     {
       "path": "/api/cron/daily-products",
-      "schedule": "20 4 * * *"
+      "schedule": "20 4 * * 1"
     }
   ]
 }

@@ -139,3 +139,16 @@ describe("fallback to the Apify engine", () => {
     expect(stub.requests.length).toBeGreaterThan(0);
   });
 });
+
+describe("the feed runs once a week", () => {
+  it("a scheduled run less than six days after the last one is skipped and makes no API call; Run now is never blocked", async () => {
+    reply = () => ({ body: { deals: [deal()] } });
+    expect(await runProductFeed("cron")).toMatchObject({ status: "OK" });
+    const calls = stub.requests.length;
+    expect(await runProductFeed("cron")).toMatchObject({ status: "SKIPPED", reason: expect.stringContaining("once a week") });
+    expect(stub.requests).toHaveLength(calls);
+    expect(await runProductFeed("admin:owner")).toMatchObject({ status: "OK" });
+    expect(stub.requests.length).toBeGreaterThan(calls);
+  });
+});
+

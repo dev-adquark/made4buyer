@@ -14,12 +14,14 @@ import { feedRow, type FeedRow } from "./products";
  */
 
 export const FAILURES_BEFORE_SWITCH = 3;
+/** The feed runs weekly: a scheduled run less than this long after the last one is skipped (an Admin "Run now" is never blocked). */
+export const MIN_DAYS_BETWEEN_RUNS = 6;
 /** Apify data is refreshed every two weeks, so its products stay shown for a bit longer than that. */
 export const APIFY_MAX_AGE_DAYS = 16;
 const KEY = "product_feed_health";
 
-export type FeedHealth = { mode: "API" | "APIFY"; consecutiveFailures: number; lastError: string | null; lastSuccessAt: string | null; switchedAt: string | null };
-const FRESH_HEALTH: FeedHealth = { mode: "API", consecutiveFailures: 0, lastError: null, lastSuccessAt: null, switchedAt: null };
+export type FeedHealth = { mode: "API" | "APIFY"; lastRunAt: string | null; consecutiveFailures: number; lastError: string | null; lastSuccessAt: string | null; switchedAt: string | null };
+const FRESH_HEALTH: FeedHealth = { mode: "API", lastRunAt: null, consecutiveFailures: 0, lastError: null, lastSuccessAt: null, switchedAt: null };
 
 export async function getFeedHealth(): Promise<FeedHealth> {
   try {
@@ -42,7 +44,7 @@ export async function switchFeedBackToApi(trigger: string) {
 
 /** Records one API run. Returns true when this failure is the one that switches the feed to Apify mode. */
 export async function recordApiRun(ok: boolean, error: string | null, trigger: string): Promise<{ switched: boolean; failures: number }> {
-  const h = await getFeedHealth();
+  const h = { ...(await getFeedHealth()), lastRunAt: new Date().toISOString() };
   if (ok) {
     await saveHealth({ ...h, consecutiveFailures: 0, lastError: null, lastSuccessAt: new Date().toISOString() }, trigger);
     return { switched: false, failures: 0 };
