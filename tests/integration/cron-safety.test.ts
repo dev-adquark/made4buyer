@@ -27,6 +27,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+// A cron entry runs at most once a week (lib/jobs/weekly-gate.ts); tests that call one entry again first let the week pass.
+const weekPasses = () => db.jobLock.deleteMany({ where: { name: { startsWith: "cron-gate:" } } });
 const call = (job: string, auth?: string) => GET(new Request(`http://localhost/api/cron/${job}`, { headers: auth ? { authorization: auth } : {} }), { params: Promise.resolve({ job }) });
 
 async function nothingRan() {
@@ -116,7 +118,7 @@ describe("run records", () => {
     expect(run.status).toBe("FAILED");
     expect(run.error).toMatch(/^Error: boom/);
     expect(run.error!.length).toBeLessThanOrEqual(500);
-    expect(await db.jobLock.count()).toBe(0);
+    expect(await db.jobLock.count({ where: { name: { not: { startsWith: "cron-gate:" } } } })).toBe(0); // only the weekly marker remains
   });
 
   it("records a paused run when the master switch is off", async () => {
@@ -133,6 +135,7 @@ describe("schedules read model", () => {
   it("shows recorded runs, next runs and 'no runs' honestly", async () => {
     const { loadScheduleRows } = await import("@/lib/ops/schedules");
     expect((await call("cleanup-cache", `Bearer ${SECRET}`)).status).toBe(200);
+    await weekPasses();
     vi.spyOn(JOBS["cleanup-cache"], "run").mockRejectedValueOnce(new Error("disk full"));
     expect((await call("cleanup-cache", `Bearer ${SECRET}`)).status).toBe(500);
     const now = new Date();
@@ -212,3 +215,42 @@ describe("cron groups", () => {
     }
   });
 });
+
+describe("server-side weekly gate", () => {
+  it("a cron entry runs once; every further call within the week is refused before any work, with status 200 (not a failure)", async () => {
+    const first = await call("cleanup-cache", `Bearer ${SECRET}`);
+    expect(first.status).toBe(200);
+    expect((await first.json()).ran).toBe(true);
+    const runs = await db.jobRun.count();
+    const again = await call("cleanup-cache", `Bearer ${SECRET}`);
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({ ok: true, ran: false, results: { "cleanup-cache": { status: "SKIPPED", reason: expect.stringContaining("at most once a week") } } });
+    expect(await db.jobRun.count()).toBe(runs); // nothing ran, nothing recorded as a run
+  });
+
+  it("each ?pass= entry of a job has its own week; a different job is unaffected", async () => {
+    const pass = (n: string) => GET(new Request(`http://localhost/api/cron/cleanup-cache?pass=${n}`, { headers: { authorization: `Bearer ${SECRET}` } }), { params: Promise.resolve({ job: "cleanup-cache" }) });
+    expect((await (await pass("a")).json()).ran).toBe(true);
+    expect((await (await pass("b")).json()).ran).toBe(true);
+    expect((await (await pass("a")).json()).ran).toBe(false);
+    expect((await (await call("detect-stale", `Bearer ${SECRET}`)).json()).ran).toBe(true);
+  });
+
+  it("five simultaneous calls run the entry once", async () => {
+    const all = await Promise.all(Array.from({ length: 5 }, () => call("cleanup-cache", `Bearer ${SECRET}`)));
+    const ran = await Promise.all(all.map(async (r) => (await r.json()).ran));
+    expect(ran.filter(Boolean)).toHaveLength(1);
+  });
+
+  it("a failed run is not retried automatically: the entry waits for its next week", async () => {
+    vi.spyOn(JOBS["cleanup-cache"], "run").mockRejectedValueOnce(new Error("disk full"));
+    expect((await call("cleanup-cache", `Bearer ${SECRET}`)).status).toBe(500);
+    expect((await (await call("cleanup-cache", `Bearer ${SECRET}`)).json()).ran).toBe(false);
+  });
+
+  it("the scheduled retry-failed job never retries; Run now (a person) does", async () => {
+    const scheduled = (await runJob("retry-failed", "cron")) as { status: string; reason: string };
+    expect(scheduled).toMatchObject({ status: "SKIPPED", reason: expect.stringContaining("automatic retries are off") });
+  });
+});
+

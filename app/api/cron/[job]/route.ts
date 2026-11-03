@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { CRON_GROUPS } from "@/lib/jobs/cron-groups";
 import { LockHeldError } from "@/lib/jobs/lock";
+import { claimWeeklySlot, WEEKLY_GATE_MS } from "@/lib/jobs/weekly-gate";
 import { isJobName, jobOutcome, runJob, type JobName } from "@/lib/jobs/registry";
 import { log, redactString } from "@/lib/log";
 import { audit, SYSTEM_ACTOR } from "@/lib/security/audit";
@@ -18,6 +19,21 @@ const errorText = (error: unknown) => redactString(error instanceof Error ? erro
 export async function GET(req: Request, { params }: { params: Promise<{ job: string }> }) {
   if (!cronAuthorized(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { job } = await params;
+  // Server-side: one cron entry runs at most once a week, however it is called (lib/jobs/weekly-gate.ts).
+  const pass = new URL(req.url).searchParams.get("pass");
+  if (Object.prototype.hasOwnProperty.call(CRON_GROUPS, job) || isJobName(job)) {
+    let first: boolean;
+    try {
+      first = await claimWeeklySlot(job, pass);
+    } catch (error) {
+      // The gate could not be written: nothing runs (a run that cannot be recorded could be repeated).
+      return NextResponse.json({ ok: false, error: `weekly gate unavailable: ${errorText(error)}` }, { status: 503, headers: { "Cache-Control": "no-store" } });
+    }
+    if (!first) {
+      const reason = `not due: this cron entry already ran within the last ${Math.round(WEEKLY_GATE_MS / 86_400_000 * 10) / 10} days; scheduled runs are at most once a week`;
+      return NextResponse.json({ ok: true, ran: false, results: { [job]: { status: "SKIPPED", reason } } }, { headers: { "Cache-Control": "no-store" } });
+    }
+  }
   const group = Object.prototype.hasOwnProperty.call(CRON_GROUPS, job) ? CRON_GROUPS[job] : null;
   if (group) return runGroup(job, group.filter(isJobName));
   if (!isJobName(job)) return NextResponse.json({ error: `Unknown job "${job}"` }, { status: 404 });

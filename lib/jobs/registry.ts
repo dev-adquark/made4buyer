@@ -67,7 +67,12 @@ export const JOBS = {
   ingest: { lockTtlMs: 20 * 60_000, run: (trigger: string) => (config.contentApi.url() ? runIngestion({ trigger }) : Promise.resolve({ status: "SKIPPED", reason: "CONTENT_API_URL not configured; reviews come from Apify sources" })), locked: false },
   "scrape-sources": { lockTtlMs: 10 * 60_000, run: (trigger: string) => runScrapeSources(trigger), locked: true },
   "collect-scrapes": { lockTtlMs: 20 * 60_000, run: (trigger: string) => runCollectScrapes(trigger), locked: true },
-  "retry-failed": { lockTtlMs: 15 * 60_000, run: (trigger: string) => runFailedRetry({ trigger }), locked: true },
+  // No automatic retries: a scheduled run does nothing; failed items are retried only by a person (Admin → Jobs → Run now).
+  "retry-failed": {
+    lockTtlMs: 15 * 60_000,
+    run: (trigger: string) => (trigger.startsWith("admin:") ? runFailedRetry({ trigger }) : Promise.resolve({ status: "SKIPPED", reason: "automatic retries are off; retry failed items from Admin → Jobs → Run now" })),
+    locked: true,
+  },
   // Also prunes commerce verification events older than 90 days (the latest per entity + kind is always kept).
   "cleanup-cache": {
     lockTtlMs: 10 * 60_000,

@@ -147,6 +147,12 @@ stored affiliate link on the next run.
    days, and records a 28-day clicks/impressions snapshot. All numbers come from Google; nothing
    is estimated.
 
+## 6a1. Limits enforced by the server
+
+- **One run, at most $2** across all paid APIs together (`lib/ops/api-guard.ts`, `RUN_BUDGET_USD`): each call reserves its estimated cost first; the call that would pass $2, and every call after it, is not made. Apify runs also get `maxTotalChargeUsd` = what is left. No retries, no duplicate call for one unit of work.
+- **A cron entry runs at most once a week** (`lib/jobs/weekly-gate.ts`, in the cron route): a second call within 6.9 days is refused before any work, whoever calls it. A failed run is not retried; it waits for its next scheduled week.
+- **No automatic retries:** the scheduled `retry-failed` does nothing; only Admin → Jobs → Run now retries.
+
 ## 6a2. Daily product feed
 
 The job `daily-products` (weekly, Monday 04:20 UTC) reads the deals feed of your price API with `RIGHTPRICE_API_KEY`

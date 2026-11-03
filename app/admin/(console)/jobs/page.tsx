@@ -52,7 +52,7 @@ const DESCRIPTIONS: Record<keyof typeof JOBS, string> = {
   ingest: "Fetch the legacy Content API (skipped when not configured) and run all review stages.",
   "scrape-sources": "Start Apify Web Scraper runs for enabled review sources whose crawl interval has elapsed (robots.txt checked first).",
   "collect-scrapes": "Poll running Apify runs; fetch finished datasets, reject invalid pages with a reason, and ingest the rest; fresh items are published automatically.",
-  "retry-failed": "Retry due retryable failures with bounded attempts.",
+  "retry-failed": "Not run automatically (automatic retries are off): Run now retries the failed pipeline items that are due. A scheduled call does nothing.",
   "cleanup-cache": "Delete expired admin sessions, rate-limit buckets and stale locks.",
   "publish-cycle": "Publish QA-passing reviews automatically (pause it in Admin → Automation).",
   "fix-title-years": "Remove years from external titles that are newer than the source's own published/updated date (original kept in sourceData.originalTitle). Never changes slugs, bodies or Keyword-to-Blog posts; rebuilds live pages.",
