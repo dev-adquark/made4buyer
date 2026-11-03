@@ -160,6 +160,8 @@ The job `daily-products` (weekly, Monday 04:20 UTC) reads the deals feed of your
 `/products` and in `/search`. It also searches the API for each category (`lib/feed/categories.ts`), so a
 category with no reviews opens its products on Find my match. Nothing is deleted; a product not listed for 7 days stops showing.
 Admin → Jobs → `daily-products` → Run now to run it immediately.
+Each run is exactly ONE call to the deals feed (up to 500 products, the API's maximum page); no per-category searches.
+New products are added every week; a stored product's price is refreshed only when it is two weeks old. Deploying makes no API call: data arrives only from the schedule (or Admin → Jobs → Run now), so `/products` stays empty until the first weekly run.
 
 Fallback: three weekly runs in a row that bring no valid product switch the feed to Apify mode
 (`lib/feed/fallback.ts`): the API is no longer called, one run of the existing Apify commerce engine

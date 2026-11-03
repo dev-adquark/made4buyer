@@ -6,7 +6,6 @@ import { safeFetch } from "@/lib/net/safe-fetch";
 import { normalizePriceHit, resultList, type PriceHit } from "@/lib/price-search/normalize";
 import { displayText } from "@/lib/public/display";
 import { CATEGORY_BY_SLUG } from "@/lib/taxonomy/definitions";
-import { CATEGORY_QUERIES } from "./categories";
 import { APIFY_MAX_AGE_DAYS, getFeedHealth, MIN_DAYS_BETWEEN_RUNS, mirrorApifyProducts, recordApiRun, startApifyFallback } from "./fallback";
 
 /**
@@ -78,15 +77,23 @@ export type FeedRunResult = { status: string; reason?: string; fetched?: number;
 
 const authed = (key: string) => ({ Accept: "application/json", Authorization: `Bearer ${key}` });
 
-/** Validates and upserts rows (one product per feed identity); returns how many were new. */
+/** A stored product's price is refreshed at most every 14 days (13 with slack for the weekly slot); new products are added every run. */
+const REFRESH_AFTER_MS = 13 * 86_400_000;
+
+/** Adds new products; refreshes an existing one only when its stored data is two weeks old. Returns the counts. */
 async function saveRows(rows: FeedRow[]): Promise<{ added: number; updated: number }> {
   if (!rows.length) return { added: 0, updated: 0 };
-  const existing = new Set((await db.feedProduct.findMany({ where: { externalKey: { in: rows.map((r) => r.externalKey) } }, select: { externalKey: true } })).map((e) => e.externalKey));
-  for (let i = 0; i < rows.length; i += 100) {
-    await db.$transaction(rows.slice(i, i + 100).map((r) => db.feedProduct.upsert({ where: { externalKey: r.externalKey }, create: r, update: { ...r, externalKey: undefined } })));
+  const stored = new Map((await db.feedProduct.findMany({ where: { externalKey: { in: rows.map((r) => r.externalKey) } }, select: { externalKey: true, lastSeenAt: true } })).map((e) => [e.externalKey, e.lastSeenAt.getTime()]));
+  const now = Date.now();
+  const due = rows.filter((r) => {
+    const seen = stored.get(r.externalKey);
+    return seen === undefined || now - seen >= REFRESH_AFTER_MS;
+  });
+  for (let i = 0; i < due.length; i += 100) {
+    await db.$transaction(due.slice(i, i + 100).map((r) => db.feedProduct.upsert({ where: { externalKey: r.externalKey }, create: r, update: { ...r, externalKey: undefined } })));
   }
-  const added = rows.filter((r) => !existing.has(r.externalKey)).length;
-  return { added, updated: rows.length - added };
+  const added = due.filter((r) => !stored.has(r.externalKey)).length;
+  return { added, updated: due.length - added };
 }
 
 function dedupe(raws: unknown[], toRow: (r: unknown) => FeedRow | null): FeedRow[] {
@@ -100,49 +107,6 @@ function dedupe(raws: unknown[], toRow: (r: unknown) => FeedRow | null): FeedRow
     }
   }
   return rows;
-}
-
-/** Category products: one price search per query of CATEGORY_QUERIES, least recently synced category first, within a time budget. */
-async function syncCategories(key: string, budgetMs: number) {
-  const out = { queries: 0, products: 0, added: 0, failed: 0, notReached: 0 };
-  const last = new Map((await db.feedProduct.groupBy({ by: ["categorySlug"], where: { categorySlug: { not: null } }, _max: { updatedAt: true } })).map((g) => [g.categorySlug!, g._max.updatedAt?.getTime() ?? 0]));
-  const jobs = Object.entries(CATEGORY_QUERIES)
-    .sort((a, b) => (last.get(a[0]) ?? 0) - (last.get(b[0]) ?? 0))
-    .flatMap(([slug, queries]) => queries.map((query) => ({ slug, query })));
-  const t0 = Date.now();
-  for (const [i, { slug, query }] of jobs.entries()) {
-    if (Date.now() - t0 > budgetMs) {
-      out.notReached = jobs.length - i;
-      break;
-    }
-    const u = new URL(`${config.productFeed.base()}/search`);
-    u.searchParams.set("q", query);
-    u.searchParams.set("limit", "24");
-    // The run's $2 limit across all APIs: the search that would pass it is not made, nor any after it.
-    const over = chargeRunBudget("rightprice");
-    if (over) {
-      out.notReached = jobs.length - i;
-      log.warn("category product sync stopped", { code: over.code, reason: over.reason });
-      break;
-    }
-    out.queries++;
-    const res = await safeFetch(u.toString(), { headers: authed(key), timeoutMs: 30_000, maxRedirects: 2, readBody: true, maxBytes: 4_000_000 });
-    try {
-      if (!res.ok || res.body == null) throw new Error(res.error ? res.error.kind : `HTTP ${res.status}`);
-      const body = JSON.parse(res.body) as unknown;
-      const answered = isObj(body) && typeof body.checkedAt === "string" && Number.isFinite(Date.parse(body.checkedAt)) ? body.checkedAt : new Date().toISOString();
-      const now = Date.now();
-      const rows = dedupe(resultList(body), (r) => feedRow(r, now, undefined, { lastSeen: answered, categorySlug: slug }));
-      const saved = await saveRows(rows);
-      out.products += rows.length;
-      out.added += saved.added;
-    } catch (error) {
-      out.failed++;
-      log.warn("category product sync failed", { category: slug, query, error: String(error).slice(0, 200) });
-    }
-    await new Promise((r) => setTimeout(r, config.productFeed.queryDelayMs())); // the API allows 60 searches a minute
-  }
-  return out;
 }
 
 /**
@@ -167,7 +131,7 @@ export async function runProductFeed(trigger: string): Promise<FeedRunResult & {
 }
 
 async function runApiFeed(key: string, trigger: string): Promise<FeedRunResult> {
-  const started = Date.now();
+  // ONE call per run: the deals feed at its largest page. Every product of the week comes from it.
   const u = new URL(`${config.productFeed.base()}/deals`);
   u.searchParams.set("limit", String(config.productFeed.limit()));
   const over = chargeRunBudget("rightprice");
@@ -184,10 +148,9 @@ async function runApiFeed(key: string, trigger: string): Promise<FeedRunResult> 
   const now = Date.now();
   const rows = dedupe(raws, (r) => feedRow(r, now));
   const saved = await saveRows(rows);
-  const categories = await syncCategories(key, Math.max(0, 200_000 - (Date.now() - started)));
-  if (!rows.length && !categories.products) return { status: raws.length ? "FAILED" : "SKIPPED", reason: raws.length ? "none of the feed products passed validation" : "the feed returned no products", fetched: raws.length, valid: 0, categories, trigger };
-  log.info("product feed", { fetched: raws.length, valid: rows.length, added: saved.added, categories });
-  return { status: "OK", fetched: raws.length, valid: rows.length, added: saved.added, updated: saved.updated, skipped: raws.length - rows.length, categories, trigger };
+  if (!rows.length) return { status: raws.length ? "FAILED" : "SKIPPED", reason: raws.length ? "none of the feed products passed validation" : "the feed returned no products", fetched: raws.length, valid: 0, trigger };
+  log.info("product feed", { fetched: raws.length, valid: rows.length, added: saved.added });
+  return { status: "OK", fetched: raws.length, valid: rows.length, added: saved.added, updated: saved.updated, skipped: raws.length - rows.length, trigger };
 }
 
 const daysAgo = (d: number) => new Date(Date.now() - d * 86_400_000);

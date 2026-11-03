@@ -10,7 +10,6 @@ const iso = (hoursAgo: number) => new Date(Date.now() - hoursAgo * 3_600_000).to
 const deal = (over: Record<string, unknown> = {}) => ({ store: "amazon", market: "US", productKey: "B0AAA", title: "Acme Air Purifier HEPA", image: "https://m.media-amazon.com/images/I/a.jpg", url: "https://www.amazon.com/dp/B0AAA", price: 99.99, listPrice: 280.99, currency: "USD", rating: 4.8, reviews: 344, category: "Home", brand: null, inStock: true, lastSeen: iso(5), ...over });
 
 let reply: (path: string, query: URLSearchParams) => StubReply = () => ({ body: { deals: [] } });
-const search = (id: string, title: string, over: Record<string, unknown> = {}) => ({ store: "Best Buy", id, title, price: 199.99, listPrice: null, currency: "USD", rating: 4.4, reviews: 51, image: "https://encrypted-tbn1.gstatic.com/shopping?q=tbn:abc", url: `https://www.google.com/search?ibp=oshop&q=${id}`, ...over });
 let stub: Awaited<ReturnType<typeof miniStub>>;
 let restore: () => void;
 
@@ -29,7 +28,7 @@ beforeEach(async () => {
 
 describe("daily product feed", () => {
   it("stores valid products, skips invalid and stale ones, and sends the key", async () => {
-    reply = () => ({ body: { deals: [deal(), deal({ productKey: "B0BBB", title: "Free thing", price: 0 }), deal({ productKey: "B0CCC", url: "http://insecure.example/x" }), deal({ productKey: "B0DDD", lastSeen: iso(24 * 20) }), deal({ productKey: "B0FFF", title: "No photo", image: null }), deal({ productKey: "B0EEE", title: "Zed Kettle", price: 20, listPrice: 10 })] } });
+    reply = () => ({ body: { deals: [deal(), deal({ productKey: "B0BBB", title: "Free thing", price: 0 }), deal({ productKey: "B0CCC", url: "http://insecure.example/x" }), deal({ productKey: "B0DDD", lastSeen: iso(24 * 30) }), deal({ productKey: "B0FFF", title: "No photo", image: null }), deal({ productKey: "B0EEE", title: "Zed Kettle", price: 20, listPrice: 10 })] } });
     const r = await runProductFeed("test");
     expect(r).toMatchObject({ status: "OK", fetched: 6, valid: 2, added: 2, skipped: 4 });
     expect(stub.requests[0].path).toBe("/api/v1/deals");
@@ -39,9 +38,18 @@ describe("daily product feed", () => {
     expect(kettle.seller).toBe("Amazon");
   });
 
+  it("a weekly run adds new products but leaves stored ones untouched until they are two weeks old", async () => {
+    reply = () => ({ body: { deals: [deal()] } });
+    await runProductFeed("test");
+    reply = () => ({ body: { deals: [deal({ price: 89.99 }), deal({ productKey: "B0NEW", title: "Brand New Lamp" })] } });
+    expect(await runProductFeed("test")).toMatchObject({ status: "OK", added: 1, updated: 0 });
+    expect((await latestFeedProducts()).find((p) => p.name.startsWith("Acme"))?.price).toBe(99.99);
+  });
+
   it("a second run updates the same product instead of duplicating it, and counts only new ones as added", async () => {
     reply = () => ({ body: { deals: [deal()] } });
     await runProductFeed("test");
+    await db.feedProduct.updateMany({ data: { lastSeenAt: new Date(Date.now() - 14 * 86_400_000) } });
     reply = () => ({ body: { deals: [deal({ price: 89.99 }), deal({ productKey: "B0NEW", title: "Brand New Lamp" })] } });
     expect(await runProductFeed("test")).toMatchObject({ status: "OK", added: 1, updated: 1 });
     const all = await latestFeedProducts();
@@ -73,23 +81,13 @@ describe("daily product feed", () => {
     off();
   });
 
-  it("syncs the products of every category from the price search, stored under that category, photo required", async () => {
-    reply = (path, query) => {
-      if (path.endsWith("/deals")) return { body: { deals: [] } };
-      const q = query.get("q") ?? "";
-      if (q === "laptop") return { body: { checkedAt: new Date().toISOString(), results: [search("L1", "Acer Aspire Laptop"), search("L2", "No photo laptop", { image: null })] } };
-      if (q === "mattress") return { body: { checkedAt: new Date().toISOString(), results: [search("M1", "Foam Mattress Queen")] } };
-      return { body: { results: [] } };
-    };
+  it("a run is exactly ONE API call (the deals feed): no per-category searches, every product comes from it", async () => {
+    reply = () => ({ body: { deals: [deal(), deal({ productKey: "B0LAP", title: "Acer Aspire Laptop", category: "Laptops" })] } });
     const r = await runProductFeed("test");
-    expect(r.status).toBe("OK");
-    expect(r.categories).toMatchObject({ products: 2, added: 2, failed: 0, notReached: 0 });
-    const laptops = await feedProductsForCategory("laptops");
-    expect(laptops.map((h) => h.name)).toEqual(["Acer Aspire Laptop"]);
-    expect(laptops[0]).toMatchObject({ category: "Laptops", seller: "Best Buy", rating: 4.4, reviews: 51 });
-    expect((await feedProductsForCategory("mattresses")).map((h) => h.name)).toEqual(["Foam Mattress Queen"]);
-    expect(await feedProductsForCategory("furniture")).toEqual([]);
-    expect((await searchFeedProducts("laptops")).map((h) => h.name)).toEqual(["Acer Aspire Laptop"]); // a plural finds the singular
+    expect(r).toMatchObject({ status: "OK", added: 2 });
+    expect(stub.requests).toHaveLength(1);
+    expect(stub.requests[0].path).toBe("/api/v1/deals");
+    expect((await searchFeedProducts("laptops")).map((h) => h.name)).toEqual(["Acer Aspire Laptop"]);
   });
 });
 
