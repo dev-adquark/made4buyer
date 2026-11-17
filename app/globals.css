@@ -809,10 +809,11 @@ table.table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .table tbody tr:last-child td { border-bottom: 0; }
 .table td.num, .table th.num { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--f-mono); }
 .table tr.row-inactive td { color: var(--muted); background: var(--paper-2); }
-.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0; margin: 14px 0; border-top: 1px solid var(--ink); border-left: 1px solid var(--ink); }
-.stat { background: var(--sheet); border-right: 1px solid var(--ink); border-bottom: 1px solid var(--ink); padding: 14px 16px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 0; margin: 14px 0; border-top: 1px solid var(--ink); border-left: 1px solid var(--ink); }
+.stat { min-width: 0; background: var(--sheet); border-right: 1px solid var(--ink); border-bottom: 1px solid var(--ink); padding: 14px 16px; }
+.stat .badge { white-space: normal; max-width: 100%; overflow-wrap: anywhere; }
 .stat-label { font: 500 11px var(--f-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-.stat-value { display: block; font: 900 40px/1 var(--f-display); font-variation-settings: "wdth" 66; margin-top: 6px; font-variant-numeric: tabular-nums; }
+.stat-value { display: block; overflow-wrap: anywhere; font: 900 clamp(30px, 2.6vw, 40px)/1 var(--f-display); font-variation-settings: "wdth" 66; margin-top: 6px; font-variant-numeric: tabular-nums; }
 .stat-note { font-size: 13px; color: var(--muted); }
 .chart-card { background: var(--sheet); border: 1px solid var(--ink); padding: 16px 18px; min-width: 0; }
 .chart-card h2 { font: 700 17px var(--f-ui); margin: 0 0 2px; }

@@ -203,6 +203,28 @@ export async function latestFeedProducts(limit = 120): Promise<Array<PriceHit & 
   });
 }
 
+/** Stored products related to a query: ones whose title or brand holds ANY of its words (most words first). Used when live search is off. */
+export async function relatedFeedProducts(rawQuery: string, limit = 40): Promise<PriceHit[]> {
+  const words = [...new Set(rawQuery.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3))].slice(0, 6).map((w) => (w.length > 3 && w.endsWith("s") ? w.slice(0, -1) : w));
+  if (!words.length) return [];
+  try {
+    const rows = await db.feedProduct.findMany({
+      where: { source: "API", lastSeenAt: { gte: daysAgo(config.productFeed.maxAgeDays()) }, image: { not: null }, OR: words.flatMap((w) => [{ title: { contains: w, mode: "insensitive" as const } }, { brand: { contains: w, mode: "insensitive" as const } }]) },
+      orderBy: [{ lastSeenAt: "desc" }],
+      take: 300,
+    });
+    const score = (title: string, brand: string | null) => words.filter((w) => `${title} ${brand ?? ""}`.toLowerCase().includes(w)).length;
+    return rows
+      .map((r) => ({ r, s: score(r.title, r.brand) }))
+      .sort((a, b) => b.s - a.s || b.r.lastSeenAt.getTime() - a.r.lastSeenAt.getTime())
+      .slice(0, limit)
+      .flatMap(({ r }) => toHit(r) ?? []);
+  } catch (error) {
+    log.warn("related feed products failed", { error });
+    return [];
+  }
+}
+
 /** How many stored products each category holds (database only: no API call). Empty when the table is unreachable. */
 export async function feedCategoryCounts(): Promise<Map<string, number>> {
   try {

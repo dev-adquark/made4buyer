@@ -153,6 +153,9 @@ stored affiliate link on the next run.
 - **A cron entry runs at most once a week** (`lib/jobs/weekly-gate.ts`, in the cron route): a second call within 6.9 days is refused before any work, whoever calls it. A failed run is not retried; it waits for its next scheduled week.
 - **No automatic retries:** the scheduled `retry-failed` does nothing; only Admin → Jobs → Run now retries.
 
+### 6a1b. Live search daily limit
+Live search (the search page and `/api/price-search`) may spend at most `PRICE_SEARCH_DAILY_CAP_USD` (default $5) per business day (Asia/Kolkata). Each engine call first reserves its worst case (results asked × `PRICE_SEARCH_COST_PER_RESULT_USD`, default $0.0035) in the database in one atomic statement, then gives back what the engine did not return. At the limit live search is off until the next day; the search page shows the answer saved for that query, answers saved for related queries, and the site's stored products that share a word with it. If the counter cannot be read, live search is treated as off. Cached repeats cost nothing.
+
 ## 6a2. Daily product feed
 
 The job `daily-products` (weekly, Monday 04:20 UTC) reads the deals feed of your price API with `RIGHTPRICE_API_KEY`

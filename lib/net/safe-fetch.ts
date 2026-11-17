@@ -1,3 +1,4 @@
+import { outboundBlocked } from "./outbound-block";
 import dns from "node:dns";
 import { Agent, fetch as undiciFetch, type Response } from "undici";
 import { config } from "@/lib/config";
@@ -153,6 +154,7 @@ async function readLimited(res: Response, maxBytes: number, encoding: "utf8" | "
 }
 
 export async function safeFetch(raw: string, options: SafeFetchOptions = {}): Promise<SafeFetchResult> {
+  if (outboundBlocked()) return { ok: false, status: 0, finalUrl: raw, chain: [], headers: {}, error: { kind: "BLOCKED_HOST", message: "outside calls are blocked while a data API request is answered" } };
   const method = options.method ?? "GET";
   const maxRedirects = options.maxRedirects ?? 5;
   const timeoutMs = options.timeoutMs ?? 10000;

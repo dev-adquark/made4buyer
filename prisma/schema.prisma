@@ -1471,3 +1471,66 @@ model FeedProduct {
   @@index([categorySlug])
   @@map("feed_products")
 }
+
+/// Live price search spend per business day (lib/price-search/budget.ts): reserved atomically before each engine call.
+model PriceSearchUsage {
+  day       String   @id
+  spentUsd  Float    @default(0)
+  calls     Int      @default(0)
+  updatedAt DateTime @default(now())
+
+  @@map("price_search_usage")
+}
+
+/// The last good live answer per query: shown (however old) once the day's live-search limit is reached.
+model PriceSearchAnswer {
+  queryKey String   @id
+  query    String
+  hits     Json
+  savedAt  DateTime @default(now())
+
+  @@map("price_search_answers")
+}
+
+/// Keys for the read-only Data API (lib/data-api): only the SHA-256 of a key is stored.
+model DataApiKey {
+  id            String    @id @default(cuid())
+  name          String
+  /// First characters of the key, to tell keys apart in Admin. Not secret.
+  prefix        String
+  keyHash       String    @unique
+  createdBy     String
+  /// Paused keys are refused (401) until re-enabled in Admin.
+  enabled       Boolean   @default(true)
+  ratePerMinute Int       @default(60)
+  /// Requests per business day; 0 = no daily limit.
+  dailyQuota    Int       @default(5000)
+  /// Route prefixes this key may read (e.g. "/content", "/deals"); empty = every route.
+  allowedPaths  String[]  @default([])
+  expiresAt     DateTime?
+  createdAt     DateTime  @default(now())
+  lastUsedAt    DateTime?
+  requestCount  Int       @default(0)
+  revokedAt     DateTime?
+
+  @@map("data_api_keys")
+}
+
+/// One Data API request (Admin → Data API shows and filters these; old rows are purged).
+model DataApiRequest {
+  id         String   @id @default(cuid())
+  keyId      String?
+  at         DateTime @default(now())
+  method     String
+  path       String
+  /// Query string without any credential, truncated.
+  query      String?
+  status     Int
+  code       String?
+  durationMs Int      @default(0)
+  ipHash     String?
+
+  @@index([at])
+  @@index([keyId, at])
+  @@map("data_api_requests")
+}

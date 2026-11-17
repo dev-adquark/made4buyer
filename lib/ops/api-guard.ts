@@ -1,3 +1,4 @@
+import { outboundBlocked } from "@/lib/net/outbound-block";
 import { AsyncLocalStorage } from "node:async_hooks";
 import crypto from "node:crypto";
 import { db } from "@/lib/db";
@@ -132,6 +133,8 @@ export function chargeRunBudget(api: PaidApi, usd = DEFAULT_CALL_COST_USD[api]):
 
 /** Preflight → one call → response validation. Errors thrown by `call` propagate (no retry). */
 export async function guardedApiCall<T>(o: GuardedCall<T>): Promise<GuardResult<T>> {
+  // A data API request may only read the database: no paid or outside call is ever made inside it.
+  if (outboundBlocked()) return skipped(o.api, o.unit, o.trigger, { code: "OUTBOUND_BLOCKED", reason: "outside calls are blocked while a data API request is answered" });
   for (const check of o.config ?? []) {
     const f = await check();
     if (f) return skipped(o.api, o.unit, o.trigger, f);

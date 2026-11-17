@@ -36,6 +36,7 @@ const LINKS: Array<[string, string]> = [
   ["/admin/audit", "Audit log"],
   ["/admin/gsc", "Search Console"],
   ["/admin/integrations", "Integrations"],
+  ["/admin/data-api", "Data API"],
   ["/admin/go-live", "Go-live checks"],
 ];
 

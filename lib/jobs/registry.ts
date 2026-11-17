@@ -78,6 +78,8 @@ export const JOBS = {
     lockTtlMs: 10 * 60_000,
     run: async (trigger: string) => {
       const r = await runCacheCleanup({ trigger });
+      // Data API request log: 30 days.
+      await db.dataApiRequest.deleteMany({ where: { at: { lt: new Date(Date.now() - 30 * 86_400_000) } } }).catch(() => null);
       const pruned = await pruneVerificationEvents(90).catch((error: unknown) => ({ deleted: 0, error: String(error).slice(0, 200) }));
       return { ...r, verificationEventsPruned: pruned.deleted, ...("error" in pruned ? { verificationEventsPruneError: pruned.error } : {}) };
     },

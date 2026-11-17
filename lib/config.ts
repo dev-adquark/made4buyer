@@ -72,6 +72,10 @@ export const config = {
     maxResults: () => num("PRICE_SEARCH_MAX_RESULTS", 40, 1, 40),
     /** The same query is answered from the cache for this long (one engine call per distinct query). */
     cacheSeconds: () => num("PRICE_SEARCH_CACHE_SECONDS", 900, 0, 86_400),
+    /** Live search spend limit per business day, in USD; at the limit live search is off until the next day. */
+    dailyCapUsd: () => num("PRICE_SEARCH_DAILY_CAP_USD", 5, 0, 1000),
+    /** What the engine charges per result returned (its Apify actor: $0.0035). */
+    costPerResultUsd: () => num("PRICE_SEARCH_COST_PER_RESULT_USD", 0.0035, 0, 1),
   },
 
   aiGuides: {

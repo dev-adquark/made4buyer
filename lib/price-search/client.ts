@@ -3,6 +3,7 @@ import { config } from "@/lib/config";
 import { log } from "@/lib/log";
 import { safeFetch } from "@/lib/net/safe-fetch";
 import { priceMaxAgeMs } from "@/lib/public/offers";
+import { actualCostUsd, relatedSavedAnswers, reserveSearchSpend, saveAnswer, savedAnswer, settleSearchSpend, worstCaseCostUsd } from "./budget";
 import { normalizePriceResults, resultList, type PriceHit } from "./normalize";
 
 /**
@@ -14,6 +15,10 @@ import { normalizePriceResults, resultList, type PriceHit } from "./normalize";
  * unreadable body all return { status, hits: [] } and the site shows nothing for that group. A failed
  * call is not cached, so the next visitor asks again; a good answer is cached per query for
  * PRICE_SEARCH_CACHE_SECONDS (one engine call per distinct query).
+ *
+ * Spend limit (./budget.ts): every engine call first reserves its worst-case cost from the day's
+ * PRICE_SEARCH_DAILY_CAP_USD (default $5); at the limit the call is not made and the last good answer
+ * saved for the query is returned with status LIMIT_REACHED. Cache hits cost nothing.
  */
 
 export const PRICE_SEARCH_TAG = "price-search";
@@ -22,6 +27,8 @@ export const MAX_QUERY_LENGTH = 100;
 
 export type PriceSearchResult =
   | { status: "OK"; query: string; hits: PriceHit[] }
+  /** Today's live-search limit is reached: `hits` is the answer saved earlier for this query (possibly none). */
+  | { status: "LIMIT_REACHED"; query: string; hits: PriceHit[]; reason: string }
   | { status: "NOT_CONFIGURED" | "BAD_QUERY" | "ERROR"; query: string; hits: []; reason: string };
 
 /** The query as it is sent and cached: trimmed, whitespace collapsed, at most 100 characters. */
@@ -55,9 +62,15 @@ class EngineError extends Error {
   name = "EngineError";
 }
 const isEngineError = (error: unknown) => error instanceof Error && error.name === "EngineError";
+class LimitError extends Error {
+  name = "LimitError";
+}
+const isLimitError = (error: unknown) => error instanceof Error && error.name === "LimitError";
 
 /** One live call to the engine. Throws EngineError on any failure (so a failure is never cached). */
 async function callEngine(query: string, now = Date.now()): Promise<PriceHit[]> {
+  const reserved = worstCaseCostUsd();
+  if (!(await reserveSearchSpend(reserved, now))) throw new LimitError("today's live search limit is reached");
   const req = buildRequest(query);
   const res = await safeFetch(req.url, { method: req.method, headers: req.headers, body: req.body, timeoutMs: config.priceSearch.timeoutMs(), maxRedirects: 2, readBody: true, maxBytes: 2_000_000 });
   if (!res.ok || res.body == null) throw new EngineError(res.error ? `${res.error.kind}: ${res.error.message}` : `HTTP ${res.status}`);
@@ -67,7 +80,11 @@ async function callEngine(query: string, now = Date.now()): Promise<PriceHit[]> 
   } catch {
     throw new EngineError("the response was not JSON");
   }
-  return normalizePriceResults(body, { now, maxAgeMs: priceMaxAgeMs(), max: config.priceSearch.maxResults() });
+  // The engine charges per result it returns: the unused part of the reservation is given back.
+  await settleSearchSpend(reserved, actualCostUsd(resultList(body).length), now);
+  const hits = normalizePriceResults(body, { now, maxAgeMs: priceMaxAgeMs(), max: config.priceSearch.maxResults() });
+  await saveAnswer(query, hits);
+  return hits;
 }
 
 const cachedSearch = (query: string) =>
@@ -84,7 +101,7 @@ export async function searchPrices(rawQuery: string): Promise<PriceSearchResult>
       try {
         hits = await cachedSearch(query);
       } catch (error) {
-        if (isEngineError(error)) throw error;
+        if (isEngineError(error) || isLimitError(error)) throw error;
         // The data cache itself is unavailable (outside a Next request, tests): ask the engine directly, once.
         log.debug("price search cache unavailable; calling the engine directly", { error: String(error).slice(0, 120) });
         hits = await callEngine(query);
@@ -97,6 +114,11 @@ export async function searchPrices(rawQuery: string): Promise<PriceSearchResult>
     const maxAge = priceMaxAgeMs();
     return { status: "OK", query, hits: hits.filter((h) => !h.checkedAt || now - Date.parse(h.checkedAt) <= maxAge) };
   } catch (error) {
+    if (isLimitError(error)) {
+      // This query's own saved answer first, then answers saved for related queries.
+      const saved = [...(await savedAnswer(query)), ...(await relatedSavedAnswers(query))].filter((h, i, all) => all.findIndex((x) => x.name.toLowerCase() === h.name.toLowerCase() && x.seller === h.seller) === i).slice(0, 80);
+      return { status: "LIMIT_REACHED", query, hits: saved, reason: "today's live price search limit is reached; showing what was saved earlier" };
+    }
     log.warn("price search failed", { error: String(error).slice(0, 200) });
     return { status: "ERROR", query, hits: [], reason: String(error instanceof Error ? error.message : error).slice(0, 200) };
   }

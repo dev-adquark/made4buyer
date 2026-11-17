@@ -9,7 +9,7 @@ import { ReviewGrid } from "@/components/review-card";
 import SearchCombobox from "@/components/search-combobox";
 import TrackOnce from "@/components/track-once";
 import type { SearchKind } from "@/lib/public/queries";
-import { searchFeedProducts } from "@/lib/feed/products";
+import { relatedFeedProducts, searchFeedProducts } from "@/lib/feed/products";
 import { searchPrices } from "@/lib/price-search/client";
 import { searchCommerce, type CommerceSearch } from "@/lib/public/search";
 import { themeStyle } from "@/lib/taxonomy/themes";
@@ -58,7 +58,9 @@ export async function SearchView({ q, type }: { q: string; type: TypeValue }) {
     commerceWanted ? searchFeedProducts(q) : Promise.resolve([]),
   ]);
   // Products already on the site first, then what the live price search found for this query (one entry per product and seller).
-  const priceHits = [...feedHits, ...(priced?.hits ?? [])].filter((h, i, all) => all.findIndex((x) => x.name.toLowerCase() === h.name.toLowerCase() && x.seller === h.seller) === i).slice(0, 80);
+  // Live search off for today: also the site's stored products that share any word with the query.
+  const relatedHits = priced?.status === "LIMIT_REACHED" ? await relatedFeedProducts(q) : [];
+  const priceHits = [...feedHits, ...(priced?.hits ?? []), ...relatedHits].filter((h, i, all) => all.findIndex((x) => x.name.toLowerCase() === h.name.toLowerCase() && x.seller === h.seller) === i).slice(0, 80);
   const reviews = results.filter((r) => r.kind === "REVIEW");
   const comparisons = results.filter((r) => r.kind === "COMPARISON");
   const guides = results.filter((r) => r.kind === "AI_GUIDE" || r.kind === "BUYING_GUIDE");
@@ -192,6 +194,7 @@ export async function SearchView({ q, type }: { q: string; type: TypeValue }) {
                 Prices <span className="muted">({priceHits.length})</span>
               </h2>
               <p className="small muted">Prices for “{q}” from sellers’ pages. Confirm the final price at the seller.</p>
+              {priced?.status === "LIMIT_REACHED" && <p className="small muted">Live price search has reached today’s limit. These are earlier searches and products already on the site, so some may be out of date. Live search is back tomorrow.</p>}
               <PriceSearchResults hits={priceHits} />
             </section>
           )}
