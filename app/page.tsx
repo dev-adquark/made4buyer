@@ -73,13 +73,24 @@ async function dealImagesFor(offerIds: string[]): Promise<Map<string, DealImage>
   return out;
 }
 
+/**
+ * The front page shows items that have a picture: the first `take` of `items` (order kept) whose card
+ * image is not our placeholder. When none has one, the newest are shown as they are, never nothing.
+ */
+async function withPicture<T>(items: T[], reviewOf: (item: T) => Parameters<typeof resolveCardImage>[0], take: number): Promise<T[]> {
+  const shown = await Promise.all(items.map(async (item) => !(await resolveCardImage(reviewOf(item))).isFallback));
+  const pictured = items.filter((_, i) => shown[i]);
+  return (pictured.length ? pictured : items).slice(0, take);
+}
+
 export default async function Home() {
   await prerenderNeedsDatabase();
   // Photos depend only on the static taxonomy, so they load alongside the database queries.
-  const [reviews, guides, comparisons, ledger, currentPrices, trending, pair, stats, photos, verified] = await Promise.all([
-    latestByKind("REVIEW", 6),
-    latestByKind(["AI_GUIDE", "BUYING_GUIDE"], 3),
-    latestByKind("COMPARISON", 3),
+  const [allReviews, allGuides, allComparisons, ledger, currentPrices, trending, pair, stats, photos, verified] = await Promise.all([
+    // More candidates than are shown: the front page prefers items that have a picture.
+    latestByKind("REVIEW", 60),
+    latestByKind(["AI_GUIDE", "BUYING_GUIDE"], 24),
+    latestByKind("COMPARISON", 24),
     categoryLedger(),
     freshDealRows(),
     trendingReviews(7, 6),
@@ -89,12 +100,20 @@ export default async function Home() {
     officialDeals().catch(() => ({ drops: [], checkedAt: null })),
   ]);
   // Deals: ACTIVE price drops from officialDeals(), the same list /deals shows; nothing when none.
-  const railDrops = verified.drops.slice(0, RAIL_SIZE);
+  const pictured = verified.drops.filter((d) => d.image && d.image.kind !== "category");
+  const railDrops = (pictured.length ? pictured : verified.drops).slice(0, RAIL_SIZE);
   const dealImages = await dealImagesFor(railDrops.map((d) => d.id)).catch(() => new Map<string, DealImage>());
+  const [reviews, guides, comparisons, popular, priced] = await Promise.all([
+    withPicture(allReviews, (r) => r, 6),
+    withPicture(allGuides, (r) => r, 3),
+    withPicture(allComparisons, (r) => r, 3),
+    withPicture(trending, (t) => t.review, 6),
+    // Only a review's own page shows a price, so only reviews' prices are teased here.
+    withPicture(currentPrices.filter((d) => d.review.kind === "REVIEW"), (d) => d.review, 6),
+  ]);
   const lead = reviews[0];
   const leadImage = lead ? await resolveCardImage(lead) : null;
-  // Only a review's own page shows a price, so only reviews' prices are teased here.
-  const deals = currentPrices.filter((d) => d.review.kind === "REVIEW").slice(0, 6);
+  const deals = priced;
   const heroDeal = deals[0];
   const specSource = pair?.[0] && typed(pair[0]);
   // The category's own stated specs of that product (a few: the sheet is a teaser).
@@ -104,7 +123,7 @@ export default async function Home() {
   const totals = { reviews: stats.published, comparisons: stats.comparisons, guides: stats.guides, total: stats.published + stats.comparisons + stats.guides };
   // Editorial lists; a review already shown under "Latest reviews" is not repeated under "Most read".
   const shownIds = new Set(reviews.slice(0, 5).map((r) => r.id));
-  const mostRead = trending.map((t) => t.review).filter((r) => !shownIds.has(r.id)).slice(0, 3);
+  const mostRead = popular.map((t) => t.review).filter((r) => !shownIds.has(r.id)).slice(0, 3);
   const readCols = [
     { key: "read", title: "Most read this week", items: mostRead, href: null, more: "" },
     { key: "guides", title: "Articles", items: guides, href: "/guides", more: "All articles" },
@@ -246,7 +265,7 @@ export default async function Home() {
       <section className="section" aria-labelledby="now-title">
         <div className="wrap">
           <SectionHeader id="now-title" label={`${plural(totals.reviews, "review")} of ${plural(totals.total, "item")} published`} title="Latest reviews" action={reviews.length ? <a className="arrow-link" href="/reviews?type=review">All reviews</a> : undefined}>
-            The newest reviews, each by its publication date.
+            The newest reviews with a verified photo, each by its publication date.
           </SectionHeader>
           {lead ? (
             <div className="lead-grid">
