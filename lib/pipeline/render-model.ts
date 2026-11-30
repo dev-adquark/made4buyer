@@ -24,7 +24,7 @@ import { isProductPageKind, noProductPhotoAlt, publicImageCredit } from "@/lib/i
  */
 
 /** Bump whenever the model shape or a rights rule changes: older stored models are rebuilt on read. */
-export const RENDER_MODEL_VERSION = 25;
+export const RENDER_MODEL_VERSION = 26;
 
 /** The public subset of a product's resolved facts: values with their source, never internal scores. */
 export type ProductData = {

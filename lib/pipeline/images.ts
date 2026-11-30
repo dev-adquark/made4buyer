@@ -469,5 +469,21 @@ export function publicImageUrl(asset: { sourceType: ImageSourceType; sourceUrl: 
   if (!asset || asset.sourceType === "PLACEHOLDER" || !asset.sourceUrl) return { url: placeholderPath(categorySlug), isFallback: true };
   if (asset.enrichmentStatus === "FAILED") return { url: placeholderPath(categorySlug), isFallback: true };
   if (config.images.requireLicense() && asset.licenseState === "UNVERIFIED") return { url: placeholderPath(categorySlug), isFallback: true };
-  return { url: asset.cdnUrl ?? asset.sourceUrl, isFallback: false };
+  return { url: browserSafeUrl(asset.cdnUrl ?? asset.sourceUrl), isFallback: false };
+}
+
+/**
+ * Maker photos whose own host refuses visitors' browsers, each with the hand-checked copy of the same
+ * article on the maker's listed distributor site (lib/images/remote-patterns.ts). Applied when a page
+ * is shown, so a stored row needs no job run; the row itself is not changed.
+ */
+const BROWSER_BLOCKED: ReadonlyArray<{ match: RegExp; url: string }> = [
+  {
+    match: /^https:\/\/www\.fjallraven\.com\/.*23200388.*550/i,
+    url: "https://www.fjallravenasia.com/cdn/shop/files/High_Coast_Pro_Foldsack_26_23200388-550_A_MAIN-Photoroom.png?v=1785921062",
+  },
+];
+
+export function browserSafeUrl(url: string): string {
+  return BROWSER_BLOCKED.find((b) => b.match.test(url))?.url ?? url;
 }
