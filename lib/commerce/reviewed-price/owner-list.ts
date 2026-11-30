@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { db } from "@/lib/db";
+import { log } from "@/lib/log";
 import { brandKey } from "@/lib/products/page-extract";
 import { slugify } from "@/lib/util/text";
 import { audit, type AuditContext } from "@/lib/security/audit";
@@ -94,5 +95,8 @@ export async function runWeeklyOwnerList(opts: { text?: string } = {}) {
     else kept.push(raw);
   }
   const r = await runOwnerList({ actor: WEEKLY_OWNER_LIST_ACTOR }, { apply: true, text: kept.join("\n") });
-  return { valid: r.valid, rejected: r.rejected, changed: r.rows.filter((x) => x.ok && x.change !== "UNCHANGED").length, brandsAdded: r.brands.length, productBrandsSet: r.productBrands.length, keptAdminRemoval: skipped.removed, keptAdminMapping: skipped.adminSet };
+  // Why a row was not accepted, so the weekly run's log answers it without anyone opening Admin.
+  const rejectedRows = r.rows.flatMap((x) => (x.ok ? [] : [x.error])).slice(0, 12);
+  if (rejectedRows.length) log.warn("owner list rows rejected", { stage: "COMMERCE", rejected: r.rejected, rows: rejectedRows });
+  return { rejectedRows, valid: r.valid, rejected: r.rejected, changed: r.rows.filter((x) => x.ok && x.change !== "UNCHANGED").length, brandsAdded: r.brands.length, productBrandsSet: r.productBrands.length, keptAdminRemoval: skipped.removed, keptAdminMapping: skipped.adminSet };
 }

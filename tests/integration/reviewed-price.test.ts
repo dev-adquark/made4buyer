@@ -310,6 +310,20 @@ describe("the owner list sets a missing product brand", () => {
   });
 });
 
+describe("the owner list is fully automatic for image-only rows", () => {
+  it("sets the maker as brand even when the article was marked as having none, but never over another brand", async () => {
+    const { review, productEntityId } = await seed();
+    await db.commerceBrand.deleteMany();
+    await db.productEntity.update({ where: { id: productEntityId }, data: { brand: null, brandSlug: null } });
+    const text = `${review.slug},https://www.acme-gear.com/,,Acme,www.acme-gear.com,official-image,https://images.icecat.biz/img/gallery/shot.jpg`;
+    await db.extractedEntities.updateMany({ where: { normalizedReviewId: review.id }, data: { overrides: { brand: { value: "Somebody Else", source: "ADMIN" } } } });
+    expect(await runWeeklyOwnerList({ text })).toMatchObject({ productBrandsSet: 0, rejected: 1, rejectedRows: [expect.stringContaining("has no brand")] });
+    await db.extractedEntities.updateMany({ where: { normalizedReviewId: review.id }, data: { overrides: { brand: { value: "", source: "ADMIN" } } } });
+    expect(await runWeeklyOwnerList({ text })).toMatchObject({ productBrandsSet: 1, valid: 1, rejected: 0 });
+    expect(await db.productEntity.findUniqueOrThrow({ where: { id: productEntityId } })).toMatchObject({ brand: "Acme" });
+  });
+});
+
 describe("an owner-confirmed page name", () => {
   it("is saved with the mapping and prices a page that calls the product something else", async () => {
     const { review } = await seed();

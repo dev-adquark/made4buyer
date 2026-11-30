@@ -8,6 +8,9 @@ import { reviewedEntity, type SeedRow } from "./mapping";
  * own field (ProductEntity.brand, which has no separate override): reprocessing only ever fills an
  * empty one (lib/entities/resolve.ts), so it stays until an admin changes it. Never set over an
  * existing brand or an editor's decision, and only when the review itself names that brand.
+ * For an official-image row (a picture only, never a price) an empty brand decision ("not
+ * applicable", or a brand cleared) does not block: the Owner list names the maker. A different brand
+ * an editor entered still wins.
  */
 
 const plain = (v: string) => v.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/\s+/g, " ").trim();
@@ -35,12 +38,16 @@ export async function missingProductBrands(rows: SeedRow[]): Promise<Map<string,
     // An editor who gave the article another brand, or said it has none, wins.
     const overruled = reviews.some((r) => {
       const o = (r.review.entities?.overrides as { brand?: { value?: unknown } } | null | undefined)?.brand;
-      return Boolean(o) && brandKey(String(o!.value ?? "")) !== brandKey(brand);
+      if (!o) return false;
+      const said = brandKey(String(o.value ?? ""));
+      return said ? said !== brandKey(brand) : !row.officialImage;
     });
     // So does one who changed or cleared the brand on the product itself.
     const edits = await db.auditLog.findMany({ where: { action: "product.entity.update", entityType: "product_entity", entityId: entity.id }, select: { before: true, after: true } });
     const brandOf = (v: unknown) => (v as { brand?: string | null } | null)?.brand ?? null;
-    if (overruled || edits.some((e) => brandOf(e.before) !== brandOf(e.after))) continue;
+    const changed = edits.filter((e) => brandOf(e.before) !== brandOf(e.after));
+    const editorDecided = row.officialImage ? changed.some((e) => brandKey(brandOf(e.after)) && brandKey(brandOf(e.after)) !== brandKey(brand)) : changed.length > 0;
+    if (overruled || editorDecided) continue;
     out.set(entity.id, { product: entity.name, brand, evidence });
   }
   return out;
