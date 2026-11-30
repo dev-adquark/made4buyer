@@ -32,7 +32,7 @@ async function main() {
   // Same for the data cache (unstable_cache, e.g. the "deals" tag): an aborted run that seeded
   // commerce data (deals.spec.ts) must not leave cached deals for the next run.
   rmSync(".next/cache/fetch-cache", { recursive: true, force: true });
-  const stub = await startStubServer({ port: 4011 });
+  const stub = await startStubServer({ port: Number(process.env.E2E_STUB_PORT ?? 4011) });
   const env = {
     ...process.env,
     NODE_ENV: "production" as const,

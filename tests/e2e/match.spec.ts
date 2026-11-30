@@ -12,10 +12,11 @@ import { db, disconnect } from "./deals-fixtures";
  */
 
 const SOURCE = "e2e-match";
-const TAGGED = { slug: "drones-gadgets", name: "Drones & Tech Gadgets" };
+// A category that carries platforms (lib/taxonomy/definitions.ts).
+const TAGGED = { slug: "wearables", name: "Wearables" };
 const UNTAGGED = { slug: "pet-supplies", name: "Pet Supplies" };
 const EMPTY = { slug: "mattresses", name: "Mattresses & Sleep" };
-const LATEST_FIRST = [{ sourcePublishedAt: { sort: "desc", nulls: "last" } }, { publishedAt: "desc" }, { id: "asc" }] satisfies Prisma.NormalizedReviewOrderByWithRelationInput[];
+const LATEST_FIRST = [{ publishedAt: { sort: "desc", nulls: "last" } }, { id: "asc" }] satisfies Prisma.NormalizedReviewOrderByWithRelationInput[];
 
 const DEFS: Record<"INTENT" | "PLATFORM" | "PRICE_TIER", Array<{ slug: string; name: string }>> = { INTENT: INTENTS, PLATFORM: PLATFORMS, PRICE_TIER: PRICE_TIERS };
 
@@ -28,8 +29,11 @@ let n = 0;
 async function seed(category: string, title: string, tags: Array<["INTENT" | "PLATFORM" | "PRICE_TIER", string]>, hoursAgo: number) {
   const id = `${SOURCE}-${++n}`;
   const r = await db().normalizedReview.create({
-    data: { source: SOURCE, sourceId: id, dedupeKey: id, slug: id, canonicalTitle: title, productName: title, summary: "A seeded item for the match flow tests.", body: "Seeded for the match flow tests.", kind: "REVIEW", categorySlug: category, status: "PUBLISHED", publishedAt: new Date(Date.now() - hoursAgo * 3_600_000), confidence: 1 },
+    data: { source: SOURCE, sourceId: id, dedupeKey: id, slug: id, canonicalTitle: title, productName: title, summary: "A seeded item for the match flow tests.", body: "Seeded for the match flow tests.", kind: "REVIEW", categorySlug: category, subcategorySlug: category === TAGGED.slug ? "smartwatches" : null, status: "PUBLISHED", publishedAt: new Date(Date.now() - hoursAgo * 3_600_000), confidence: 1 },
   });
+  // The compare link needs reviews that name a product.
+  const e = await db().productEntity.create({ data: { slug: id, name: title, matchKey: id } });
+  await db().contentEntity.create({ data: { normalizedReviewId: r.id, productEntityId: e.id, role: "PRIMARY", confidence: 1, source: "AUTO" } });
   for (const [type, slug] of tags) {
     const t = await tag(type, slug);
     await db().reviewCategoryAssignment.create({ data: { normalizedReviewId: r.id, categoryTagId: t.id, tagType: type as TagType, confidence: 1, reason: "e2e", source: "ADMIN" } });
@@ -38,6 +42,7 @@ async function seed(category: string, title: string, tags: Array<["INTENT" | "PL
 
 test.beforeAll(async () => {
   await db().normalizedReview.deleteMany({ where: { source: SOURCE } });
+  await db().productEntity.deleteMany({ where: { slug: { startsWith: SOURCE } } });
   await seed(TAGGED.slug, "Match drone Alpha", [["INTENT", "creator"], ["PLATFORM", "ios"], ["PRICE_TIER", "premium"]], 1);
   await seed(TAGGED.slug, "Match drone Bravo", [["INTENT", "creator"], ["PLATFORM", "android"], ["PRICE_TIER", "budget"]], 2);
   await seed(TAGGED.slug, "Match drone Charlie", [["INTENT", "creator"], ["PLATFORM", "ios"]], 3);
@@ -48,11 +53,13 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   await db().normalizedReview.deleteMany({ where: { source: SOURCE } });
+  await db().productEntity.deleteMany({ where: { slug: { startsWith: SOURCE } } });
   await disconnect();
 });
 
 const heading = (page: Page) => page.getByRole("heading", { level: 1 });
 const cards = (page: Page) => page.locator("main article.review-card").evaluateAll((els) => els.map((el) => el.querySelector("h2, h3")?.textContent?.trim() ?? ""));
+const band = (page: Page, name: string) => page.getByRole("region", { name }).locator("article.review-card").evaluateAll((els) => els.map((el) => el.querySelector("h2, h3")?.textContent?.trim() ?? ""));
 const pathOf = (page: Page) => page.url().replace(/^https?:\/\/[^/]+/, "");
 
 /** Clicks an answer and waits for the new step's page (URL and question both change). */
@@ -75,7 +82,9 @@ async function axe(page: Page) {
 test("walks every step to real results; the page always matches the URL (back, forward, reload, change, restart)", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  // The analytics beacon is limited to 120 events a minute per address (app/api/events); the whole suite
+  // shares one address, so a 429 from that endpoint alone is the limit working, not a page error.
+  page.on("console", (m) => m.type() === "error" && !(m.location().url.endsWith("/api/events") && m.text().includes("429")) && errors.push(m.text()));
 
   await page.goto("/match");
   await expect(heading(page)).toHaveText(/What are you buying\?/);
@@ -113,11 +122,16 @@ test("walks every step to real results; the page always matches the URL (back, f
     orderBy: LATEST_FIRST,
     select: { canonicalTitle: true },
   });
-  expect(await cards(page)).toEqual(expected.map((r) => r.canonicalTitle));
-  expect(await cards(page)).toEqual(["Match drone Alpha", "Match drone Charlie"]);
+  // Every answer fits: best matches. Delta states neither, so nothing conflicts: listed as a close match.
+  expect(await band(page, "Best matches")).toEqual(expected.map((r) => r.canonicalTitle));
+  expect(await band(page, "Best matches")).toEqual(["Match drone Alpha", "Match drone Charlie"]);
+  expect(await band(page, "Close matches")).toEqual(["Match drone Delta"]);
+  // Bravo differs on the platform, and three products already fit, so it is not listed.
+  expect(await cards(page)).toEqual(["Match drone Alpha", "Match drone Charlie", "Match drone Delta"]);
   await expect(page.getByText(/Ranked for “Creator” · “iOS \/ iPadOS”/)).toBeVisible();
   await expect(page.locator("main a[href^='/review/']").first()).toBeVisible();
-  await expect(page.getByRole("link", { name: "Compare the top 2" })).toHaveAttribute("href", /^\/compare\?ids=/);
+  // Up to three best and close matches of one product type are offered for comparison.
+  await expect(page.getByRole("link", { name: "Compare the top 3" })).toHaveAttribute("href", /^\/compare\?ids=[a-z0-9]+(,[a-z0-9]+){2}$/);
 
   await page.goBack();
   await expect(heading(page)).toHaveText(/What’s your budget\?/);
@@ -126,7 +140,7 @@ test("walks every step to real results; the page always matches the URL (back, f
   await expect(heading(page)).toHaveText(/Your match\./);
   await page.reload();
   await expect(heading(page)).toHaveText(/Your match\./);
-  expect(await cards(page)).toEqual(["Match drone Alpha", "Match drone Charlie"]);
+  expect(await cards(page)).toEqual(["Match drone Alpha", "Match drone Charlie", "Match drone Delta"]);
 
   // Change an earlier answer from the progress bar: later answers are cleared.
   await page.getByRole("link", { name: /Matters most.*\(change\)/ }).click();

@@ -31,7 +31,11 @@ describe("public pages are cacheable (ISR)", () => {
 describe("on-demand revalidation", () => {
   it("purges every cached page a review appears on", () => {
     expect(reviewRevalidationTargets({ slug: "x-review", categorySlug: "laptops", brandSlug: "acme" })).toEqual(
-      expect.arrayContaining([{ path: "/review/x-review" }, { path: "/" }, { path: "/category/laptops" }, { path: "/brand/acme" }, { path: "/product/[slug]", type: "page" }]),
+      expect.arrayContaining([{ path: "/review/x-review" }, { path: "/" }, { path: "/category/laptops" }, { path: "/category/[slug]/v/[state]", type: "page" }, { path: "/brand/acme" }, { path: "/product/[slug]", type: "page" }]),
+    );
+    // Listing views are cached too: a rejected review must leave them at once.
+    expect(reviewRevalidationTargets({ slug: "y" })).toEqual(
+      expect.arrayContaining([{ path: "/reviews" }, { path: "/guides" }, { path: "/match" }, { path: "/compare" }, ...["/reviews", "/guides", "/match"].map((p) => ({ path: `${p}/v/[state]`, type: "page" as const }))]),
     );
     expect(reviewRevalidationTargets({ slug: "y" }).some((t) => t.path.startsWith("/category/") || t.path.startsWith("/brand/"))).toBe(false);
   });

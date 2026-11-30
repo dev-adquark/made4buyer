@@ -14,7 +14,7 @@ import { HIDDEN_LINK_STATUSES } from "./link-check";
  *   INVALID      not USD; no price or price ≤ 0; a stated list price not above the price; no product
  *                identity; the page is neither on the brand's official domain nor a known retailer;
  *                an unusable link or seller; an observation dated in the future
- *   EXPIRED      not FRESH, observed more than PRODUCT_PRICE_MAX_AGE_HOURS (48 h) ago, or the page's
+ *   EXPIRED      not FRESH, observed more than PRODUCT_PRICE_MAX_AGE_HOURS (192 h) ago, or the page's
  *                own stated promotion end (priceValidUntil / validThrough) has passed
  *   CONFLICTING  the official site contradicts it: the product's official verification is MISMATCH
  *                (the official page is a different variant), the product's price/list-price fact
@@ -223,7 +223,7 @@ export function onOfficialDomain(url: string | null | undefined, brand: DealBran
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 /** The page's own statement of this offer in CommerceProduct.data.offers (same amounts; same URL when the page gave one). */
-function statedOffer(product: DealProductInput, offer: DealOfferInput): { listPriceType?: string; priceValidUntil?: string } | null {
+export function statedOffer(product: Pick<DealProductInput, "data" | "canonicalUrl">, offer: Pick<DealOfferInput, "price" | "listPrice" | "destinationUrl">): { listPriceType?: string; priceValidUntil?: string } | null {
   const data = isObj(product.data) ? product.data : null;
   const offers = data && Array.isArray(data.offers) ? data.offers.filter(isObj) : [];
   const same = offers.filter((o) => o.price === offer.price && (o.listPrice ?? null) === (offer.listPrice ?? null));

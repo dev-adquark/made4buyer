@@ -1,3 +1,4 @@
+import { filed } from "@/lib/taxonomy/definitions";
 import Link from "next/link";
 import SafeImg from "./safe-img";
 import TrustLabel from "./trust-label";
@@ -10,22 +11,18 @@ import { displayText } from "@/lib/public/display";
 import { dateline } from "@/lib/util/format";
 import { MADE4BUYERS_SOURCE_NAME, resolveSourceAttribution } from "@/lib/public/source-attribution";
 
-/** Keyword-to-Blog post type, from the stored generation metadata. */
-export function aiPostType(meta: unknown): "ARTICLE" | "GUIDE" {
-  return (meta as { articleType?: string } | null)?.articleType === "ARTICLE" ? "ARTICLE" : "GUIDE";
-}
-
-export function KindPill({ kind, articleType, contentRewritten = false }: { kind: string; articleType?: "ARTICLE" | "GUIDE" | null; contentRewritten?: boolean }) {
-  if (kind === "AI_GUIDE") return <TrustLabel kind="ai">{articleType === "ARTICLE" ? "Article" : "Guide"}</TrustLabel>;
+/** Buying guides (source or AI-assisted, whatever the stored post type) are publicly named "Article". */
+export function KindPill({ kind, contentRewritten = false }: { kind: string; contentRewritten?: boolean }) {
+  if (kind === "AI_GUIDE") return <TrustLabel kind="ai">Article</TrustLabel>;
   if (contentRewritten) return <TrustLabel kind="ai">{MADE4BUYERS_SOURCE_NAME}</TrustLabel>;
   if (kind === "COMPARISON") return <TrustLabel kind="source">Comparison</TrustLabel>;
-  if (kind === "BUYING_GUIDE") return <TrustLabel kind="source">Buying guide</TrustLabel>;
+  if (kind === "BUYING_GUIDE") return <TrustLabel kind="source">Article</TrustLabel>;
   return <TrustLabel kind="source">Review</TrustLabel>;
 }
 
 /** The noun for a content kind, for sentences like "The full comparison belongs to …". */
 export function kindNoun(kind: string): string {
-  return kind === "COMPARISON" ? "comparison" : kind === "BUYING_GUIDE" ? "buying guide" : kind === "AI_GUIDE" ? "guide" : "review";
+  return kind === "COMPARISON" ? "comparison" : kind === "BUYING_GUIDE" || kind === "AI_GUIDE" ? "article" : "review";
 }
 
 type CardAttributionFields = Pick<Card, "kind" | "contentRewritten" | "source" | "sourceUrl" | "slug"> & Partial<Pick<Card, "entities" | "author">>;
@@ -105,20 +102,27 @@ function editorialSizes(i: number) {
  * Compact review card (default). `row` is the list variant used beside a feature story.
  * The verified-offer label appears only for a VERIFIED_OK link on a matched offer.
  */
-export default async function ReviewCard({ review, headingLevel = 3, eager = false, variant, sizes = CARD_SIZES, image }: { review: Card; headingLevel?: 2 | 3; eager?: boolean; variant?: "row"; sizes?: string; image?: CardImage }) {
+export default async function ReviewCard({ review: stored, headingLevel = 3, eager = false, variant, sizes = CARD_SIZES, image }: { review: Card; headingLevel?: 2 | 3; eager?: boolean; variant?: "row"; sizes?: string; image?: CardImage }) {
+  const review = filed(stored);
   const img = image ?? (await resolveCardImage(review));
   const Heading = headingLevel === 2 ? "h2" : "h3";
   return (
     <article className={`review-card${variant ? ` ${variant}` : ""}`} style={themeStyle(review.categorySlug) as React.CSSProperties}>
       <Link href={cardHref(review)} data-cursor="Read">
         <div className="media">
-          <SafeImg src={img.url} alternates={img.alternates} fallback={placeholderPath(review.categorySlug)} alt="" width={640} height={427} loading={eager ? "eager" : "lazy"} decoding="async" {...(variant === "row" ? ROW_IMAGE : { sizes })} />
+          <SafeImg src={img.url} alternates={img.alternates} fallback={placeholderPath(review.categorySlug)} alt={img.isFallback ? img.alt : ""} width={640} height={427} loading={eager ? "eager" : "lazy"} decoding="async" {...(variant === "row" ? ROW_IMAGE : { sizes })} />
           <span className="kind">
-            <KindPill kind={review.kind} articleType={aiPostType(review.generationMeta)} contentRewritten={review.contentRewritten} />
+            <KindPill kind={review.kind} contentRewritten={review.contentRewritten} />
           </span>
-          {img.representative && <RepresentativeTag credit={img.credit} />}
+          {img.representative && variant !== "row" && <RepresentativeTag credit={img.credit} />}
         </div>
         <div className="body">
+          {/* The row thumbnail is too small for a chip over it: the note sits with the text. */}
+          {img.representative && variant === "row" && (
+            <span className="rep-note" title={img.credit ?? undefined} data-representative="">
+              {REPRESENTATIVE_CAPTION}
+            </span>
+          )}
           <div className="meta-row">
             {categoryName(review.categorySlug) && <span className="cat-tag">{categoryName(review.categorySlug)}</span>}
           </div>
@@ -132,18 +136,19 @@ export default async function ReviewCard({ review, headingLevel = 3, eager = fal
 }
 
 /** Feature story: the dominant item of a section, large image and display headline. */
-export async function FeatureStory({ review, image }: { review: Card; image?: CardImage }) {
+export async function FeatureStory({ review: stored, image }: { review: Card; image?: CardImage }) {
+  const review = filed(stored);
   const img = image ?? (await resolveCardImage(review));
   return (
     <article className="feature-story" style={themeStyle(review.categorySlug) as React.CSSProperties}>
       <Link href={cardHref(review)} data-cursor="Read">
         <div className="media">
-          <SafeImg src={img.url} alternates={img.alternates} fallback={placeholderPath(review.categorySlug)} alt="" width={1200} height={750} sizes="(max-width: 1000px) 100vw, (max-width: 1520px) 58vw, 860px" fetchPriority="high" decoding="async" />
+          <SafeImg src={img.url} alternates={img.alternates} fallback={placeholderPath(review.categorySlug)} alt={img.isFallback ? img.alt : ""} width={1200} height={750} sizes="(max-width: 1000px) 100vw, (max-width: 1520px) 58vw, 860px" fetchPriority="high" decoding="async" />
           {img.representative && <RepresentativeTag credit={img.credit} />}
         </div>
         <div className="meta-row" style={{ marginTop: 16 }}>
           {categoryName(review.categorySlug) && <span className="cat-tag">{categoryName(review.categorySlug)}</span>}
-          <KindPill kind={review.kind} articleType={aiPostType(review.generationMeta)} contentRewritten={review.contentRewritten} />
+          <KindPill kind={review.kind} contentRewritten={review.contentRewritten} />
         </div>
         <h3>{review.canonicalTitle}</h3>
         {displayText(review.summary) && <p className="summary">{review.summary}</p>}

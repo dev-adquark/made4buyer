@@ -1,21 +1,23 @@
+import { carriedProduct } from "@/lib/public/filed";
 import type { NormalizedReview } from "@prisma/client";
 import { config } from "@/lib/config";
 import { db } from "@/lib/db";
 import { log } from "@/lib/log";
 import { freshOffersForProduct, primaryProductId } from "@/lib/public/offers";
 import { classify } from "@/lib/taxonomy/classify";
-import { CATEGORIES } from "@/lib/taxonomy/definitions";
+import { CATEGORIES, platformText, usageAllowed, COMPUTER_CATEGORIES } from "@/lib/taxonomy/definitions";
 import { ensureTaxonomySeeded, persistClassification } from "@/lib/taxonomy/persist";
 import { slugify } from "@/lib/util/text";
 import { detectContentKind, setAutoEntities } from "@/lib/entities/resolve";
 import { getSwitches } from "@/lib/automation/settings";
-import { extractEntities, lowConfidenceFields, type EntityField } from "./entities";
+import { deviceTypeNotApplicable, extractEntities, lowConfidenceFields, type EntityField } from "./entities";
 import { recordFailure, resolveFailures } from "./failures";
 import { enrichImage, neutralCategoryDecision, probeImage, stockPhotoStillRelevant } from "./images";
+import { mayShowForProduct } from "@/lib/images/public-image-rule";
+import type { PexelsSearchResult } from "./pexels";
 import { inferImageType } from "@/lib/images/provenance";
 import { commonsImagesFor, primaryProductOf } from "@/lib/products/commons-image";
 import { exactProductImagesFor } from "@/lib/images/review-exact-image";
-import type { PexelsSearchResult } from "./pexels";
 import { normalizeContent } from "./normalize";
 import { validateContentItem, type ValidatedContent } from "./validate";
 
@@ -81,8 +83,11 @@ export async function runEntityStage(review: NormalizedReview, content: Validate
   // What kind of article this is: a comparison of several products has no single product
   // name or brand, so those fields are not "low confidence", they don't apply.
   const kindOverride = (existing?.overrides as { contentKind?: "REVIEW" | "COMPARISON" | "BUYING_GUIDE" } | null)?.contentKind;
-  const detected = review.kind === "AI_GUIDE" ? null : detectContentKind(review.canonicalTitle);
-  const kind = review.kind === "AI_GUIDE" ? "AI_GUIDE" : (kindOverride ?? detected!.kind);
+  // The kind is read from the source's own headline. A rewritten title is our wording and says
+  // nothing about what the article is, so then the original is used, or the stored kind is kept.
+  const kindTitle = !review.contentRewritten ? review.canonicalTitle : content.title !== review.canonicalTitle ? candidate.canonicalTitle : null;
+  const detected = review.kind === "AI_GUIDE" || kindTitle === null ? null : detectContentKind(kindTitle);
+  const kind = review.kind === "AI_GUIDE" ? "AI_GUIDE" : (kindOverride ?? detected?.kind ?? review.kind);
   const compared = kind === "COMPARISON" ? (detected?.compared ?? null) : null;
   if (compared) {
     values.productName = compared.join(" vs ");
@@ -95,9 +100,14 @@ export async function runEntityStage(review: NormalizedReview, content: Validate
   // whole category ("How to choose vacuum cleaners"), so a single brand or device isn't missing.
   const categoryTopic = kind === "AI_GUIDE" && isTaxonomyName(String(values.productName ?? ""));
   const notApplicable: EntityField[] = kind === "COMPARISON" || kind === "BUYING_GUIDE" || categoryTopic ? ["productName", "brand", "deviceType"] : [];
+  // An editor who filed the category has also said what the product is.
+  const editorFiled = !values.deviceType && (await db.reviewCategoryAssignment.count({ where: { normalizedReviewId: review.id, tagType: "CATEGORY", active: true, isOverride: true } })) > 0;
+  const noDevice = editorFiled || deviceTypeNotApplicable(values.deviceType, extracted.categoryHint ?? review.categorySlug);
+  if (noDevice) notApplicable.push("deviceType");
   const low = lowConfidenceFields({ confidences }, config.entities.lowConfidenceThreshold()).filter((f) => !notApplicable.includes(f));
   const core = { productName: 0.45, brand: 0.3, deviceType: 0.25 } as const;
-  const overall = compared ? 0.9 : Math.round((confidences.productName * core.productName + confidences.brand * core.brand + confidences.deviceType * core.deviceType) * 100) / 100;
+  const scored = (Object.keys(core) as Array<keyof typeof core>).filter((f) => !(f === "deviceType" && noDevice));
+  const overall = compared ? 0.9 : Math.round((scored.reduce((sum, f) => sum + confidences[f] * core[f], 0) / scored.reduce((sum, f) => sum + core[f], 0)) * 100) / 100;
 
   const data = {
     productName: String(values.productName),
@@ -160,17 +170,27 @@ export async function runTaxonomyStage(review: NormalizedReview, content: Valida
   const result = classify({
     title: review.canonicalTitle,
     productName: entities?.productName ?? review.productName,
+    brand: entities?.brand ?? review.brand,
     summary: review.summary,
     body: review.body,
     sourceCategory: content.category,
     sourceTags: [content.subcategory ?? "", ...content.tags].filter(Boolean),
     deviceType: entities?.deviceType,
+    sourcePlatform: content.platform,
     price: entities?.price,
+    currentCategory: review.categorySlug,
   });
   const taxonomy = await persistClassification(review.id, result);
+  // A platform the final category cannot carry is cleared (an editor's own value is kept; pages hide it).
+  const editorPlatform = (entities?.overrides as EntityOverrides | null | undefined)?.platform;
+  if (entities?.platform && !editorPlatform && !platformText(taxonomy.categorySlug, entities.platform))
+    await db.extractedEntities.update({ where: { id: entities.id }, data: { platform: null } });
+  // The same for a computing use ("Gaming") on a category it says nothing about.
+  if (entities?.useCase && !(entities.overrides as EntityOverrides | null)?.useCase && !(taxonomy.categorySlug && usageAllowed(taxonomy.categorySlug)))
+    await db.extractedEntities.update({ where: { id: entities.id }, data: { useCase: null } });
   if (!taxonomy.categorySlug) {
     await recordFailure({ stage: "TAXONOMY", code: "NO_CATEGORY_MATCH", entityType: REVIEW, entityId: review.id, normalizedReviewId: review.id });
-  } else if (taxonomy.confidence < config.taxonomy.autoAcceptThreshold()) {
+  } else if (!result.kept && taxonomy.confidence < config.taxonomy.autoAcceptThreshold()) {
     await resolveFailures({ stage: "TAXONOMY", entityType: REVIEW, entityId: review.id, codes: ["NO_CATEGORY_MATCH"] });
     await recordFailure({
       stage: "TAXONOMY",
@@ -183,11 +203,24 @@ export async function runTaxonomyStage(review: NormalizedReview, content: Valida
   } else {
     await resolveFailures({ stage: "TAXONOMY", entityType: REVIEW, entityId: review.id });
   }
+  await correctPrimaryCategory(review.id, taxonomy);
   // Products first seen in this article inherit its category (an editor's choice is never overwritten).
   if (taxonomy.categorySlug)
-    await db.productEntity.updateMany({ where: { categorySlug: null, content: { some: { normalizedReviewId: review.id } } }, data: { categorySlug: taxonomy.categorySlug, subcategorySlug: taxonomy.subcategorySlug ?? null } });
+    await db.productEntity.updateMany({ where: { categorySlug: null, content: { some: { normalizedReviewId: review.id } }, ...(COMPUTER_CATEGORIES.has(taxonomy.categorySlug) ? { NOT: { OR: carriedProduct() } } : {}) }, data: { categorySlug: taxonomy.categorySlug, subcategorySlug: taxonomy.subcategorySlug ?? null } });
   log.info("taxonomy classified", { stage: "TAXONOMY", reviewId: review.id, ...taxonomy, scores: result.scores });
   return { ...taxonomy, classification: result };
+}
+
+/** A reviewed product filed by the rules follows its review's corrected filing; one an editor filed never moves. */
+async function correctPrimaryCategory(reviewId: string, t: { categorySlug: string | null; subcategorySlug: string | null }) {
+  const links = await db.contentEntity.findMany({ where: { normalizedReviewId: reviewId, role: "PRIMARY", review: { kind: "REVIEW" } }, select: { entity: { select: { id: true, categorySlug: true, subcategorySlug: true } } } });
+  for (const { entity } of links) {
+    if (!entity.categorySlug || (entity.categorySlug === t.categorySlug && entity.subcategorySlug === t.subcategorySlug)) continue;
+    const edits = await db.auditLog.findMany({ where: { action: "product.entity.update", entityId: entity.id }, select: { before: true, after: true } });
+    const filing = (v: unknown) => `${(v as { categorySlug?: string } | null)?.categorySlug}/${(v as { subcategorySlug?: string } | null)?.subcategorySlug}`;
+    if (edits.some((a) => filing(a.before) !== filing(a.after))) continue;
+    await db.productEntity.update({ where: { id: entity.id }, data: { categorySlug: t.categorySlug, subcategorySlug: t.subcategorySlug } });
+  }
 }
 
 // ─── IMAGE_ENRICHMENT ───────────────────────────────────────────────────────
@@ -197,10 +230,9 @@ type RankedImage = { isFallback: boolean; subject?: string | null; licenseState?
 /**
  * How good an image is for its page: the brand's own photo of the exact product (3.2) beats an
  * identity-matched retailer's (3.1), which beats a licensed (Commons) photo of the exact product (3),
- * which beats the source's own product image (2), which beats a labelled photo of the product's type (1),
- * which beats a labelled category photo on a single-product page (0.5), which beats the neutral
- * placeholder (0). `singleProduct` is the page's context when known:
- *  - on a single-product page a keyword stock photo is worth nothing (it is replaced);
+ * which beats the source's own image (2), which beats an editorial page's labelled topic photo (1),
+ * which beats the placeholder (0). `singleProduct` is the page's context when known:
+ *  - on a single-product page a stock or illustrative photo is worth nothing (it is replaced);
  *  - a stock photo stored as a "product" photo is worth nothing anywhere;
  *  - without context, a stock photo stored before provenance existed (imageType null) is worth
  *    nothing, so the enrich-images job re-checks it once under the current rules.
@@ -209,11 +241,9 @@ export function imageRank(a: RankedImage | null | undefined, ctx?: { singleProdu
   if (!a || a.isFallback) return 0;
   // An image we are not allowed to show is worth no more than the placeholder.
   if (a.licenseState === "UNVERIFIED" && config.images.requireLicense()) return 0;
+  if (ctx?.singleProduct && !mayShowForProduct({ ...a, sourceType: a.sourceType ?? "" })) return 0;
   if (a.sourceType === "ENRICHMENT_SERVICE") {
-    if (a.subject !== "ILLUSTRATIVE") return 0;
-    // On a single-product page a photo of the product's type counts, a category photo a little (both beat the placeholder).
-    if (ctx?.singleProduct) return a.imageType === "illustrative-product-type" ? 1 : a.imageType === "illustrative-category" ? 0.5 : 0;
-    if (!ctx && !a.imageType) return 0;
+    if (a.subject !== "ILLUSTRATIVE" || (!ctx && !a.imageType)) return 0;
     return 1;
   }
   if (a.sourceType === "OFFICIAL_SITE" || a.imageType === "official-product") return 3.2;
@@ -263,8 +293,6 @@ export async function runImageStage(review: NormalizedReview, content: Validated
         categorySlug: current.categorySlug,
         subcategorySlug: current.subcategorySlug,
         title: current.canonicalTitle,
-        // The review's own words, for reading the product type when its name and title don't state it.
-        prose: [content.subcategory, content.summary, content.body?.slice(0, 1200)].filter(Boolean).join(" \n "),
         kind: current.kind,
         singleProduct,
         productImages: product.images,
@@ -291,7 +319,7 @@ export async function runImageStage(review: NormalizedReview, content: Validated
     !opts.replaceExisting &&
     imageRank(existing, ctx) > imageRank(data, ctx) &&
     // A stock photo that no longer passes the relevance rule is not worth keeping over anything.
-    (existing.sourceType !== "ENRICHMENT_SERVICE" || stockPhotoStillRelevant(existing.altText, { productName: current.productName, title: current.canonicalTitle, categorySlug: current.categorySlug, subcategorySlug: current.subcategorySlug, singleProduct, searchQuery: existing.searchQuery, imageType: existing.imageType })) &&
+    (existing.sourceType !== "ENRICHMENT_SERVICE" || stockPhotoStillRelevant(existing.altText, { productName: current.productName, title: current.canonicalTitle, categorySlug: current.categorySlug, subcategorySlug: current.subcategorySlug, singleProduct })) &&
     existing.sourceUrl &&
     (await probeImage(existing.sourceUrl)).ok
   ) {

@@ -62,7 +62,7 @@ describe("regressions from the live audit", () => {
 describe("stored stock photos are re-checked before being kept", () => {
   it("a photo that fails today's rule is no longer worth keeping", async () => {
     const { stockPhotoStillRelevant } = await import("@/lib/pipeline/images");
-    const olight = { productName: "imini 2", title: "Olight imini 2 Review", categorySlug: "luggage-travel", singleProduct: true };
+    const olight = { productName: "imini 2", title: "Olight imini 2 Review", categorySlug: "luggage-travel", singleProduct: false };
     expect(stockPhotoStillRelevant("Compact white drone on camouflage gear, surrounded by flashlights", olight)).toBe(false);
     expect(stockPhotoStillRelevant("Small flashlight held in hand", olight)).toBe(true);
     const shavers = { productName: "6 Best Panasonic Electric Shavers for Every Budget", title: "6 Best Panasonic Electric Shavers for Every Budget", categorySlug: "personal-care", singleProduct: false };
@@ -75,13 +75,13 @@ describe("stored stock photos are re-checked before being kept", () => {
 describe("display guard: only relevant images are shown", () => {
   it("drops a failing stock photo, keeps relevant ones and every licensed product photo", async () => {
     const { relevantImage } = await import("@/lib/pipeline/images");
-    const olight = { productName: "imini 2", title: "Olight imini 2 Review", categorySlug: "luggage-travel", singleProduct: true };
+    const olight = { productName: "imini 2", title: "Olight imini 2 Review", categorySlug: "luggage-travel", singleProduct: false };
     expect(relevantImage({ sourceType: "ENRICHMENT_SERVICE", altText: "Compact white drone on camouflage gear" }, olight)).toBeNull();
     expect(relevantImage({ sourceType: "ENRICHMENT_SERVICE", altText: "Flashlight beam at night" }, olight)).not.toBeNull();
     expect(relevantImage({ sourceType: "WIKIMEDIA_COMMONS", altText: null }, olight)).not.toBeNull();
     expect(relevantImage({ sourceType: "PLACEHOLDER", altText: null }, olight)).not.toBeNull();
-    const vpn = { productName: "ExpressVPN", title: "ExpressVPN Review", categorySlug: "security-software", singleProduct: true };
-    expect(relevantImage({ sourceType: "ENRICHMENT_SERVICE", altText: "Person holding tablet with VPN connection" }, vpn)).not.toBeNull();
+    // The same product's review shows no stock photo at all.
+    expect(relevantImage({ sourceType: "ENRICHMENT_SERVICE", altText: "Flashlight beam at night" }, { ...olight, singleProduct: true })).toBeNull();
   });
 });
 

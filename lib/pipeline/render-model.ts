@@ -1,10 +1,12 @@
+import { asShown } from "@/lib/public/content-kind";
 import type { EnrichmentStatus, ImageSourceType, LicenseState, Prisma } from "@prisma/client";
 import { config } from "@/lib/config";
 import { db } from "@/lib/db";
 import { canonicalDestination, displayText } from "@/lib/public/display";
 import { freshOffersForReview, offerDomain, type PublicOffer } from "@/lib/public/offers";
 import { loadRetailerLinks, type RetailerLink } from "@/lib/public/retailer-links";
-import { categoryName, subcategoryName } from "@/lib/taxonomy/definitions";
+import { categoryName, filed, shownIntentTags, shownPlatformTags, shownPlatformText, subcategoryName, usageText } from "@/lib/taxonomy/definitions";
+import { productTypeLabel } from "@/lib/taxonomy/spec-schema";
 import { paragraphs, sha256, stableStringify, truncateWords } from "@/lib/util/text";
 import { maxAgeMs, volatility } from "@/lib/products/facts";
 import type { FactField } from "@/lib/products/types";
@@ -12,6 +14,7 @@ import { resolveSourceAttribution } from "@/lib/public/source-attribution";
 import { AI_GUIDE_SOURCE } from "./ai-guides";
 import { contentSourceName } from "./content-source";
 import { PLACEHOLDER_SIZE, publicImageUrl, relevantImage } from "./images";
+import { isProductPageKind, noProductPhotoAlt, publicImageCredit } from "@/lib/images/public-image-rule";
 
 /**
  * Stage PAGE_RENDER. The PageRenderModel is the complete, public-safe description of a
@@ -21,7 +24,7 @@ import { PLACEHOLDER_SIZE, publicImageUrl, relevantImage } from "./images";
  */
 
 /** Bump whenever the model shape or a rights rule changes: older stored models are rebuilt on read. */
-export const RENDER_MODEL_VERSION = 16;
+export const RENDER_MODEL_VERSION = 25;
 
 /** The public subset of a product's resolved facts: values with their source, never internal scores. */
 export type ProductData = {
@@ -52,7 +55,7 @@ export function currentProductData(pd: ProductData | null | undefined, now = new
   return { ...pd, fields, priceTier: priceDropped ? null : pd.priceTier };
 }
 
-function productDataOf(summary: unknown): ProductData | null {
+export function productDataOf(summary: unknown): ProductData | null {
   const s = summary as { fields?: Record<string, { value: unknown; unit?: string | null; status: string; sourceName: string | null; source: string | null; observedAt: string | null }>; priceTier?: ProductData["priceTier"]; platform?: ProductData["platform"] } | null;
   if (!s?.fields) return null;
   const fields: ProductData["fields"] = {};
@@ -129,8 +132,8 @@ export type RenderInputs = {
     publishedAt: Date | null;
     updatedAt: Date;
   };
-  entities: { brand: string | null; productName: string; modelNumber: string | null; deviceType: string | null; platform: string | null; useCase: string | null; rating: number | null; ratingScale: number | null; source: string } | null;
-  assignments: Array<{ tagType: string; isPrimary: boolean; confidence: number; categoryTag: { slug: string; name: string } }>;
+  entities: { brand: string | null; productName: string; modelNumber: string | null; deviceType: string | null; platform: string | null; useCase: string | null; rating: number | null; ratingScale: number | null; source: string; overrides?: unknown; confidences?: unknown } | null;
+  assignments: Array<{ tagType: string; isPrimary: boolean; confidence: number; isOverride?: boolean; source?: string; reviewState?: string; categoryTag: { slug: string; name: string } }>;
   image: { sourceType: ImageSourceType; sourceUrl: string | null; cdnUrl: string | null; licenseState: LicenseState; width: number | null; height: number | null; attribution: string | null; attributionUrl?: string | null; subject?: string | null; altText?: string | null; enrichmentStatus?: EnrichmentStatus | null; imageType?: string | null; searchQuery?: string | null } | null | undefined;
   offers: PublicOffer[];
   /** EXCERPT for scraped third-party sources we may not republish in full. */
@@ -151,19 +154,28 @@ function sourceHighlights(data: unknown): { pros: string[]; cons: string[] } | n
   return pros.length || cons.length ? { pros, cons } : null;
 }
 
-export function composeRenderModel({ review, entities: e, assignments, image, offers, textRights = "FULL", contentRewritten = false, products = [], productData = null, retailerLinks = [] }: RenderInputs): PageRenderModel {
+export function composeRenderModel({ review: stored, entities: e, assignments, image, offers, textRights = "FULL", contentRewritten = false, products = [], productData = null, retailerLinks = [] }: RenderInputs): PageRenderModel {
+  const review = asShown({ ...filed(stored), kind: stored.kind ?? "REVIEW" });
   // A rewritten review's body is Made4Buyers' own original wording: full rights regardless of the
   // source's own EXCERPT setting, and the page attributes it to Made4Buyers, not the original site.
   const effectiveRights = contentRewritten ? "FULL" : textRights;
   const byType = (type: string) => assignments.filter((a) => a.tagType === type).sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary) || b.confidence - a.confidence);
   const tag = (a?: { categoryTag: { slug: string; name: string } }) => (a ? { slug: a.categoryTag.slug, name: a.categoryTag.name } : null);
-  // Only a relevant image is shown; a failing stock photo falls back to the neutral category image.
-  const shown = relevantImage(image, { productName: review.productName, title: review.canonicalTitle, categorySlug: review.categorySlug, subcategorySlug: review.subcategorySlug, singleProduct: (review.kind ?? "REVIEW") === "REVIEW" || products.some((p) => p.role === "PRIMARY") });
+  // A single product shows only its own photo; anything else falls back to the placeholder.
+  const shown = relevantImage(image, { productName: review.productName, brand: review.brand, title: review.canonicalTitle, categorySlug: review.categorySlug, subcategorySlug: review.subcategorySlug, singleProduct: (review.kind ?? "REVIEW") === "REVIEW" || products.some((p) => p.role === "PRIMARY") });
+  const productPage = isProductPageKind(review.kind);
   const pub = publicImageUrl(shown, review.categorySlug);
+  const credit = !pub.isFallback && image ? publicImageCredit(image) : { attribution: null, attributionUrl: null };
 
   // Only values that say something: "Unknown", "N/A", "null" and the like are left out.
   const keyEntities: Array<{ label: string; value: string }> = [];
-  for (const [label, raw] of [["Brand", e?.brand], ["Product", e?.productName], ["Model", e?.modelNumber], ["Type", e?.deviceType], ["Platform", e?.platform], ["Best for", e?.useCase]] as const) {
+  // Type is the filed subcategory or category (an editor's own device type wins), and platform only
+  // where the category carries one: stored values that break those rules are not shown.
+  const editorType = (e?.overrides as { deviceType?: { value?: string } } | null | undefined)?.deviceType?.value;
+  const type = productTypeLabel(review.categorySlug, review.subcategorySlug, editorType);
+  const platformContext = { title: review.canonicalTitle, productName: review.productName, entities: e };
+  const usageContext = { title: review.canonicalTitle, productName: review.productName, summary: review.summary };
+  for (const [label, raw] of [["Brand", e?.brand], ["Product", e?.productName], ["Model", e?.modelNumber], ["Type", type], ["Platform", shownPlatformText(review.categorySlug, platformContext)], ["Best for", usageText(e?.useCase, e?.overrides, review.categorySlug, usageContext)]] as const) {
     const value = displayText(raw);
     if (value) keyEntities.push({ label, value });
   }
@@ -182,8 +194,8 @@ export function composeRenderModel({ review, entities: e, assignments, image, of
     brandSlug: review.brandSlug,
     category: categorySlug ? { slug: categorySlug, name: categoryName(categorySlug) ?? categorySlug } : null,
     subcategory: review.subcategorySlug ? { slug: review.subcategorySlug, name: subcategoryName(categorySlug, review.subcategorySlug) ?? review.subcategorySlug } : null,
-    intents: byType("INTENT").map((a) => tag(a)!).slice(0, 4),
-    platforms: byType("PLATFORM").map((a) => tag(a)!).slice(0, 4),
+    intents: shownIntentTags(categorySlug, byType("INTENT"), usageContext).map((a) => tag(a)!).slice(0, 4),
+    platforms: shownPlatformTags(categorySlug, byType("PLATFORM"), platformContext).map((a) => tag(a)!).slice(0, 4),
     priceTier: tag(byType("PRICE_TIER")[0]),
     summary: review.summary,
     // Excerpt-only sources: the full text stays private (used for extraction); the page links out.
@@ -194,15 +206,17 @@ export function composeRenderModel({ review, entities: e, assignments, image, of
     image: {
       url: pub.url,
       alt: pub.isFallback
-        ? `${categoryName(categorySlug) ?? "Category"} illustration`
+        ? productPage
+          ? noProductPhotoAlt(review.productName, categoryName(categorySlug))
+          : `${categoryName(categorySlug) ?? "Category"} illustration`
         : image?.subject === "ILLUSTRATIVE"
           ? // A representative photo's alt text says what the photo shows (its own description), never that it is the product.
             (image.altText?.trim() || `Photo of ${categoryName(categorySlug)?.toLowerCase() ?? "a related product"}`)
           : (image?.altText ?? `${review.productName}${review.brand && !review.productName.startsWith(review.brand) ? ` by ${review.brand}` : ""}`),
       width: (!pub.isFallback && image?.width) || PLACEHOLDER_SIZE.width,
       height: (!pub.isFallback && image?.height) || PLACEHOLDER_SIZE.height,
-      attribution: !pub.isFallback ? image?.attribution ?? null : null,
-      attributionUrl: !pub.isFallback ? image?.attributionUrl ?? null : null,
+      attribution: credit.attribution,
+      attributionUrl: credit.attributionUrl,
       isFallback: pub.isFallback,
       subject: pub.isFallback ? null : image?.subject === "ILLUSTRATIVE" ? "ILLUSTRATIVE" : "PRODUCT",
     },

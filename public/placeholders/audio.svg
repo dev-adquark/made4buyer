@@ -1,8 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="675" viewBox="0 0 1200 675" role="img" aria-label="Audio: illustration, not a product photo">
-<rect width="1200" height="675" fill="#F1DCE4"/>
-<rect x="72" y="72" width="18" height="531" fill="#E5007E"/>
-<path d="M40 68V40H68" fill="none" stroke="#A8005C" stroke-width="3"/><path d="M1160 68V40H1132" fill="none" stroke="#A8005C" stroke-width="3"/><path d="M40 607V635H68" fill="none" stroke="#A8005C" stroke-width="3"/><path d="M1160 607V635H1132" fill="none" stroke="#A8005C" stroke-width="3"/>
-<text x="130" y="140" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="26" letter-spacing="2" fill="#A8005C">MADE4BUYERS · ISSUE 07</text>
-<text x="126" y="380" font-family="'Arial Black', 'Helvetica Neue', Arial, sans-serif" font-weight="900" font-size="112" letter-spacing="-3" fill="#A8005C">Audio</text>
-<text x="130" y="580" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="30" fill="#A8005C">No photo of this product is shown.</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="675" viewBox="0 0 1200 675" role="img" aria-label="Audio: image unavailable">
+<rect width="1200" height="675" fill="#ECEBE7"/>
+<g fill="none" stroke="#8A8984" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"><rect x="500" y="180" width="200" height="160" rx="14"/><path d="M515 318l55-62 42 42 30-30 43 46"/><circle cx="648" cy="224" r="15"/><path d="M486 354L714 166"/></g>
+<text x="600" y="452" font-family="'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="52" font-weight="700" fill="#4A4944">Image unavailable</text>
+<text x="600" y="508" font-family="'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="28" fill="#6B6A65">Audio</text>
 </svg>

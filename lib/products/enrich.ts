@@ -3,13 +3,15 @@ import { db } from "@/lib/db";
 import { log } from "@/lib/log";
 import { safeFetch } from "@/lib/net/safe-fetch";
 import { checkRobots } from "@/lib/pipeline/apify";
-import { isTechCategory } from "@/lib/content/calendar";
 import { CATEGORY_BY_SLUG } from "@/lib/taxonomy/definitions";
 import { canonicalProductUrl } from "@/lib/net/product-url";
 import { loadSummaryFacts } from "./current-facts";
-import { completeness, maxAgeMs, priceTier, refreshDue, resolveFacts, volatility } from "./facts";
+import { completeness, priceTier, refreshAfterMs, refreshDue, resolveFacts, volatility } from "./facts";
 import { qualityScore, type QualityBand } from "./quality";
 import { wikidataFacts } from "./wikidata";
+import { SPEC_FIELDS, settle, specsFromName, specsFromPage, specsFromReview } from "./specs";
+import { fieldApplies } from "@/lib/taxonomy/spec-schema";
+import { dropSpecFacts, saveSpecFacts, storedSpecFacts } from "./spec-store";
 import { classifySource, extractProductFromHtml, sameProduct } from "./page-extract";
 import type { ExtractedProduct, Fact, FactField, ProductIdentity, ResolvedFact } from "./types";
 
@@ -25,13 +27,13 @@ import type { ExtractedProduct, Fact, FactField, ProductIdentity, ResolvedFact }
  * differing variant tokens). Nothing is guessed: a field no source states stays unknown.
  */
 
-const ENRICH_FIELDS: FactField[] = ["brand", "productName", "model", "mpn", "sku", "gtin", "manufacturer", "description", "category", "color", "material", "weight", "dimensions", "capacity", "warranty", "compatibility", "features", "price", "listPrice", "currency", "availability", "retailer", "retailerUrl", "officialUrl", "rating", "reviewCount", "pros", "cons", "releaseDate", "operatingSystem", "productFamily", "image"];
+const ENRICH_FIELDS: FactField[] = ["brand", "productName", "model", "mpn", "sku", "gtin", "manufacturer", "description", "category", "color", "material", ...SPEC_FIELDS, "compatibility", "features", "price", "listPrice", "currency", "availability", "retailer", "retailerUrl", "officialUrl", "rating", "reviewCount", "pros", "cons", "releaseDate", "operatingSystem", "productFamily", "image"];
 
-/** Fields a reader expects for a product; platform only for tech categories. */
+/** Fields a reader expects for a product; platform only where the category carries one. */
 export function applicableFields(categorySlug: string | null): FactField[] {
   const cat = categorySlug ? CATEGORY_BY_SLUG.get(categorySlug) : undefined;
   const base: FactField[] = ["brand", "productName", "model", "price", "availability"];
-  return cat && isTechCategory(cat) ? [...base, "platform"] : base;
+  return cat?.platforms.length ? [...base, "platform"] : base;
 }
 
 type Ctx = { now: Date };
@@ -87,6 +89,10 @@ async function loadEntity(id: string) {
             select: {
               id: true,
               source: true,
+              kind: true,
+              summary: true,
+              body: true,
+              categorySlug: true,
               brand: true,
               productName: true,
               createdAt: true,
@@ -105,6 +111,44 @@ async function loadEntity(id: string) {
       },
     },
   });
+}
+
+/**
+ * Specs a product's own name states ("… 15L") and those each review of exactly this product states
+ * about it, per source page. Two different values for a field mean none.
+ */
+function reviewSpecFacts(e: Awaited<ReturnType<typeof loadEntity>>): Array<{ sourceUrl: string; facts: Array<Fact & { method: string }> }> {
+  return e.content
+    .filter((l) => l.role === "PRIMARY")
+    .map((l) => {
+      const r = l.review;
+      const sourceUrl = r.canonicalUrl ?? r.sourceUrl ?? r.entities?.source ?? r.source;
+      const src = { source: "REVIEW_SOURCE" as const, sourceName: r.entities?.source ?? r.source, sourceUrl: r.canonicalUrl ?? r.sourceUrl, observedAt: r.createdAt, matchBasis: "review-source" };
+      const category = e.categorySlug ?? r.categorySlug;
+      const text = r.kind === "REVIEW" ? specsFromReview(`${r.summary}\n${r.body}`, { name: e.name, brand: e.brand ?? r.brand ?? "", categorySlug: category }) : { specs: [], conflicts: [] };
+      const disputed = new Set(text.conflicts.map((c) => c.field));
+      const found = settle([...specsFromName(e.name, category).specs, ...text.specs]).specs.filter((s) => !disputed.has(s.field));
+      return { sourceUrl, facts: found.map((s) => ({ field: s.field, value: s.value, unit: null, method: s.method, ...src })) };
+    });
+}
+
+/** Stores the specs already held for a product (no network): its name, its reviews' text and its source pages' specs. */
+async function saveHeldSpecs(e: Awaited<ReturnType<typeof loadEntity>>) {
+  for (const r of reviewSpecFacts(e)) {
+    await dropSpecFacts(e.id, r.sourceUrl, r.facts.map((f) => f.field));
+    await saveSpecFacts(e.id, r.facts);
+  }
+  await saveSpecFacts(e.id, await storedSpecFacts(e.id));
+}
+
+/** The free part of enrichment (reclassify-content runs it): held specs into the product summary. */
+export async function fillHeldSpecs(entityId: string, now = new Date()): Promise<void> {
+  const e = await loadEntity(entityId);
+  await saveHeldSpecs(e);
+  const prev = (e.factSummary ?? {}) as Partial<FactSummary>;
+  const all = (await loadSummaryFacts(e.id)).map(toFact).filter((f) => ENRICH_FIELDS.includes(f.field));
+  const summary = { ...summarize(all, e.categorySlug, now), attempts: prev.attempts, wikidataCheckedAt: prev.wikidataCheckedAt ?? null, version: prev.version };
+  await db.productEntity.update({ where: { id: e.id }, data: { factSummary: summary as unknown as Prisma.InputJsonValue, enrichmentStatus: summary.status } });
 }
 
 /** What the review source itself stated (its structured data), with the crawl time as observedAt. */
@@ -134,7 +178,7 @@ function reviewFacts(e: Awaited<ReturnType<typeof loadEntity>>): Fact[] {
 }
 
 /** Bump to re-enrich every product on the next run (e.g. after adding a source). */
-export const ENRICHMENT_VERSION = 2;
+export const ENRICHMENT_VERSION = 3;
 
 function identityOf(e: { name: string; brand: string | null }, facts: Fact[]): ProductIdentity {
   const id = (field: FactField) => {
@@ -156,7 +200,15 @@ async function pageFacts(url: string, identity: ProductIdentity, brand: string |
   if (!match.match) return { facts: [], outcome: `NOT_SAME_PRODUCT: ${match.reason}` };
   const source = classifySource(res.finalUrl, brand);
   const host = new URL(res.finalUrl).hostname.replace(/^www\./, "");
-  return { facts: factsFromPage(product, { source, sourceName: host, sourceUrl: canonicalProductUrl(res.finalUrl) ?? res.finalUrl, observedAt: ctx.now, matchBasis: match.basis }), outcome: `MATCHED_${source}` };
+  const src = { source, sourceName: host, sourceUrl: canonicalProductUrl(res.finalUrl) ?? res.finalUrl, observedAt: ctx.now, matchBasis: match.basis };
+  const facts = factsFromPage(product, src);
+  // The maker's own spec table fills what its structured data leaves out.
+  if (source === "MANUFACTURER") {
+    const page = specsFromPage(res.body, { name: identity.name, brand: brand ?? "" }, product.specs);
+    const disputed = new Set<string>(page.conflicts.map((c) => c.field));
+    return { facts: [...facts.filter((f) => !disputed.has(f.field) && !page.specs.some((s) => s.field === f.field)), ...page.specs.map((s) => ({ field: s.field, value: s.value, unit: null, ...src }))], outcome: `MATCHED_${source}` };
+  }
+  return { facts, outcome: `MATCHED_${source}` };
 }
 
 async function saveFacts(entityId: string, facts: Fact[]) {
@@ -195,18 +247,20 @@ export function summarize(facts: Fact[], categorySlug: string | null, now: Date)
   const resolved = resolveFacts(facts, now);
   const fields: FactSummary["fields"] = {};
   for (const [k, r] of Object.entries(resolved) as Array<[FactField, ResolvedFact]>) {
+    // A field the category cannot have never enters the summary pages, search and the Data API read.
+    if (!fieldApplies(categorySlug, k)) continue;
     fields[k] = { status: r.status, value: r.value, unit: r.unit ?? r.chosen?.unit ?? null, source: r.chosen?.source ?? null, sourceName: r.chosen?.sourceName ?? null, sourceUrl: r.chosen?.sourceUrl ?? null, observedAt: r.chosen?.observedAt.toISOString() ?? null, note: r.note };
   }
   const cat = categorySlug ? CATEGORY_BY_SLUG.get(categorySlug) : undefined;
-  const platformNA = !cat || !isTechCategory(cat);
+  const platformNA = !cat?.platforms.length;
   const price = resolved.price;
   const tier = price && price.status !== "STALE" && price.status !== "CONFLICTING" && typeof price.value === "number" ? priceTier({ price: price.value, currency: (price.unit ?? price.chosen?.unit ?? (resolved.currency?.value as string | undefined)) ?? null, categorySlug, observedAt: price.chosen?.observedAt ?? null }, now) : null;
   const applicable = applicableFields(categorySlug).filter((f) => !(platformNA && f === "platform"));
   const c = completeness(resolved, applicable);
   const licensedImage = facts.some((f) => f.field === "image" && f.unit);
   const quality = qualityScore(resolved, { applicable, productNameKnown: true, image: licensedImage ? "LICENSED_PRODUCT" : "NEUTRAL_CATEGORY" });
-  // Earliest moment any stored fact reaches half its life (refreshDue).
-  const next = facts.map((f) => f.observedAt.getTime() + maxAgeMs(volatility(f.field)) / 2).sort((a, b) => a - b)[0];
+  // Earliest moment any stored fact is due again (refreshDue).
+  const next = facts.map((f) => f.observedAt.getTime() + refreshAfterMs(volatility(f.field))).sort((a, b) => a - b)[0];
   const ranks = ["gtin", "mpn", "model", "wikidata:gtin", "brand+name", "wikidata:brand+name", "review-source"];
   const identityBasis = facts.map((f) => f.matchBasis).sort((a, b) => (ranks.indexOf(a) + 99) % 99 - ((ranks.indexOf(b) + 99) % 99))[0] ?? null;
   return { resolvedAt: now.toISOString(), ...c, fields, priceTier: tier, platform: platformNA ? "NOT_APPLICABLE" : null, quality, nextRefreshAt: next ? new Date(next).toISOString() : null, identityBasis };
@@ -219,6 +273,7 @@ export async function enrichProduct(entityId: string, now = new Date()): Promise
   const outcomes: string[] = [];
   const fromReviews = reviewFacts(e);
   await saveFacts(e.id, fromReviews);
+  await saveHeldSpecs(e);
   const stored = e.facts.map(toFact);
   const identity = identityOf(e, [...stored, ...fromReviews]);
   // Known product pages for this exact product; skipped while their facts are still fresh.

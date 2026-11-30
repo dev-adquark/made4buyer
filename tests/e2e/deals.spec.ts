@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, request as pwRequest, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { FORBIDDEN_PUBLIC_TOKENS, NO_VERIFIED_OFFER } from "../../lib/public/display";
-import { cleanupDealFixtures, disconnect, FIX, HIDDEN_TEXT, seedAndPublish } from "./deals-fixtures";
+import { cleanupDealFixtures, CRON, disconnect, FIX, HIDDEN_TEXT, seedAndPublish } from "./deals-fixtures";
 
 /**
  * The populated Deals experience: commerce rows seeded straight into the E2E database (one valid
@@ -183,16 +183,15 @@ test("deals and homepage: every deal card shows a loaded image (no empty slot)",
     const slots = await cards.evaluateAll((els) =>
       els.map((el) => {
         const img = el.querySelector("img[data-image-kind]") as HTMLImageElement | null;
-        return { kind: img?.dataset.imageKind ?? null, svg: /\/placeholders\/.+\.svg/.test(img?.getAttribute("src") ?? ""), empty: el.classList.contains("no-media") || Boolean(el.querySelector(".hd-mono")), representative: Boolean(el.querySelector("[data-representative]")), note: el.querySelector("[data-representative]")?.textContent ?? "" };
+        return { kind: img?.dataset.imageKind ?? null, svg: /\/placeholders\/.+\.svg/.test(img?.getAttribute("src") ?? ""), empty: el.classList.contains("no-media") || Boolean(el.querySelector(".hd-mono")), representative: Boolean(el.querySelector("[data-representative]")) };
       }),
     );
     for (const s of slots) {
       expect(s.kind, `${path}: every card has an image`).not.toBeNull();
       expect(s.empty, `${path}: no empty media slot`).toBe(false);
-      // A photo that is not the exact product carries the small "Representative photo" note; an exact photo none.
-      expect(s.representative).toBe(s.kind === "illustrative" || (s.kind === "category" && !s.svg));
-      if (s.representative) expect(s.note).toMatch(/^Representative photo/);
-      expect(s.note).not.toMatch(/Illustrative image/);
+      // A card shows the exact product or the "Image unavailable" placeholder: never a stock photo or its note.
+      expect(s.representative).toBe(false);
+      expect(s.svg).toBe(s.kind === "category");
     }
     for (const img of await cards.locator("img[data-image-kind]").all()) {
       await img.scrollIntoViewIfNeeded();
@@ -232,6 +231,13 @@ test("deals: every link is internal and live, or external with nofollow noopener
     const r = await page.request.get(path);
     expect(r.status(), path).toBe(200);
   }
+});
+
+test("a second scheduled run within the week is refused", async () => {
+  await seedAndPublish(api);
+  const res = await api.get("/api/cron/commerce-collect", { headers: CRON });
+  expect(res.status()).toBe(200);
+  expect(await res.json()).toMatchObject({ ran: false, results: { "commerce-collect": { status: "SKIPPED", reason: expect.stringMatching(/^not due/) } } });
 });
 
 test("cleanup restores the empty state for the rest of the suite", async ({ page }) => {

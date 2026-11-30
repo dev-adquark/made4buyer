@@ -1,4 +1,6 @@
-import { CATEGORIES, INTENTS, PLATFORMS } from "@/lib/taxonomy/definitions";
+import { isTechCategory } from "@/lib/content/calendar";
+import { classify } from "@/lib/taxonomy/classify";
+import { CATEGORIES, CATEGORY_BY_SLUG, COMPUTER_CATEGORIES, INTENTS, PLATFORMS, USAGE_INTENTS, USE_CASE_MIN_STRENGTH, affirmedUse, carriedByText, notAComputer, platformText, stripPlatformNoise, usageAllowed, wrongSystem, type CategoryDef } from "@/lib/taxonomy/definitions";
 import { canonicalBrand, familyBrand, findBrand } from "./brands";
 import { parsePrice, type ValidatedContent } from "./validate";
 import type { NormalizedCandidate } from "./normalize";
@@ -24,16 +26,48 @@ export type ExtractedEntitySet = {
   rating?: number;
   ratingScale?: number;
   confidences: Record<EntityField, number>;
+  /** The category the headline, source fields and text point to (gates platform and device type). */
+  categoryHint?: string;
   lowConfidenceFields: EntityField[];
   overallConfidence: number;
 };
 
 const CORE_WEIGHTS: Partial<Record<EntityField, number>> = { productName: 0.45, brand: 0.3, deviceType: 0.25 };
 
-const DEVICE_TYPES: Array<[RegExp, string]> = CATEGORIES.flatMap((c) => {
-  const words = c.signals.filter(([, w]) => w >= 3).map(([p]) => p);
-  return words.length ? [[new RegExp(`(?<![a-z0-9])(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")).join("|")})(?![a-z0-9])`, "i"), c.deviceType] as [RegExp, string]] : [];
+const escapeRe = (p: string) => p.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+const wordRe = (words: string[]) => new RegExp(`(?<![a-z0-9])(?:${words.map((w) => escapeRe(w.trim())).join("|")})(?![a-z0-9])`, "i");
+
+const DEVICE_TYPES = CATEGORIES.flatMap((def) => {
+  const words = def.signals.filter(([, w]) => w >= 3).map(([p]) => p);
+  if (!words.length) return [];
+  const alt = words.map((w) => escapeRe(w.trim())).join("|");
+  // Phrases that name the device only as something the product is made for or fits.
+  const compat = [
+    new RegExp(`(?<![a-z0-9])(?:fits?|for|holds?|compatible with|works with)\\s+(?:(?:a|an|the|your|most|any|all|up to)\\s+)*(?:\\d+(?:\\.\\d+)?\\s*(?:-?\\s*inch(?:es)?|-?in\\b|"|″)?\\s*)?(?:${alt})(?:e?s)?(?![a-z0-9])`, "gi"),
+    new RegExp(`(?<![a-z0-9])(?:${alt})s?[\\s-]+(?:sleeve|compartment|pocket|backpack|bag|case|stand|dock|mount|holder|charger|protector|tray)s?(?![a-z0-9])`, "gi"),
+    ...(def.negativeSignals ?? []).map(([p]) => new RegExp(wordRe([p]).source + "|" + wordRe([`${p}s`]).source, "gi")),
+  ];
+  return [{ def, re: wordRe(words), compat }];
 });
+
+/** Software, tech hardware and everything else never borrow each other's device types. */
+const sameClass = (a: CategoryDef, b: CategoryDef) => Boolean(a.software) === Boolean(b.software) && isTechCategory(a) === isTechCategory(b);
+
+/** A device type is stated by the headline or the source's own category fields, never counted from body text. */
+function extractDeviceType(headline: string, sourceFields: string[], hint: CategoryDef | undefined, carried: boolean): { value?: string; confidence: number } {
+  const allowed = DEVICE_TYPES.filter((d) => (!hint || sameClass(d.def, hint)) && !(carried && COMPUTER_CATEGORIES.has(d.def.slug))).sort((a, b) => Number(b.def === hint) - Number(a.def === hint));
+  const hit = allowed.find((d) => d.re.test(d.compat.reduce((t, re) => t.replace(re, " "), headline)));
+  if (hit) return { value: hit.def.deviceType, confidence: 0.9 };
+  const values = sourceFields.map((v) => v.trim().toLowerCase()).filter(Boolean);
+  const source = allowed.find((d) => values.some((v) => v === d.def.slug || v === d.def.name.toLowerCase() || d.def.aliases.includes(v)));
+  return source ? { value: source.def.deviceType, confidence: 0.85 } : { confidence: 0 };
+}
+
+/** True when an empty device type is expected (not a tech product), so it is not a gap to review. */
+export function deviceTypeNotApplicable(deviceType: unknown, categorySlug: string | null | undefined): boolean {
+  const def = categorySlug ? CATEGORY_BY_SLUG.get(categorySlug) : undefined;
+  return !deviceType && Boolean(def && !isTechCategory(def));
+}
 
 const MODEL_PATTERNS = [
   /\b([A-Z]{1,4}-?\d{3,5}[A-Z0-9]{0,4}(?:-[A-Z0-9]{1,4})?)\b/, // WH-1000XM5, SM-S928, G502
@@ -51,7 +85,7 @@ function firstMatch(patterns: Array<{ slug: string; name: string; signals: Array
   for (const p of patterns) {
     let strength = 0;
     for (const [pattern, weight] of p.signals) {
-      if (pattern.trim() && lower.includes(pattern.toLowerCase())) strength += weight;
+      if (pattern.trim() && wordRe([pattern]).test(lower)) strength += weight;
     }
     if (strength > 0 && (!best || strength > best.strength)) best = { name: p.name, strength };
   }
@@ -92,34 +126,30 @@ export function extractEntities(v: ValidatedContent, n: NormalizedCandidate): Ex
     confidences.brand = 0;
   }
 
+  const categoryHint = classify({ title: v.title, productName, brand, summary: v.summary ?? "", body: v.body, sourceCategory: v.category, sourceTags: [v.subcategory ?? "", ...v.tags].filter(Boolean), price: v.price }).category?.slug;
+
   // deviceType
-  let deviceType: string | undefined;
-  const headlineHit = DEVICE_TYPES.find(([re]) => re.test(headline));
-  if (headlineHit) {
-    deviceType = headlineHit[1];
-    confidences.deviceType = 0.9;
-  } else {
-    const counts = DEVICE_TYPES.map(([re, type]) => ({ type, count: (text.match(new RegExp(re.source, "gi")) ?? []).length })).sort((a, b) => b.count - a.count || a.type.localeCompare(b.type));
-    if (counts[0]?.count >= 2) {
-      deviceType = counts[0].type;
-      confidences.deviceType = counts[1]?.count && counts[1].count >= counts[0].count * 0.7 ? 0.45 : 0.65;
-    } else confidences.deviceType = 0;
-  }
+  const device = extractDeviceType(headline, [v.category ?? "", v.subcategory ?? "", ...v.tags], categoryHint ? CATEGORY_BY_SLUG.get(categoryHint) : undefined, notAComputer(productName, brand) || carriedByText(v.title, v.summary));
+  const deviceType = device.value;
+  confidences.deviceType = device.confidence;
 
   // useCase (intent-derived)
-  const intent = firstMatch(INTENTS.filter((i) => ["gaming", "creator", "business", "developer", "productivity"].includes(i.slug)), text);
-  const useCase = intent && intent.strength >= 4 ? intent.name : undefined;
+  const intent = firstMatch(INTENTS.filter((i) => USAGE_INTENTS.has(i.slug)), affirmedUse(`${v.title}\n${v.summary ?? ""}`.toLowerCase()));
+  const useCase = intent && intent.strength >= USE_CASE_MIN_STRENGTH && usageAllowed(categoryHint) ? intent.name : undefined;
   confidences.useCase = useCase ? round(Math.min(0.85, 0.4 + intent!.strength / 20)) : 0;
 
-  // platform
+  // platform: the source's own field, else the headline; only where the category carries one.
   let platform: string | undefined;
+  confidences.platform = 0;
   if (v.platform) {
-    platform = v.platform;
-    confidences.platform = 0.95;
+    const stated = PLATFORMS.find((p) => [p.slug, p.name.toLowerCase()].includes(v.platform!.trim().toLowerCase()));
+    platform = stated && wrongSystem(categoryHint, stated.slug, productName) ? undefined : (platformText(categoryHint, v.platform) ?? undefined);
+    if (platform) confidences.platform = 0.95;
   } else {
-    const p = firstMatch(PLATFORMS, headline) ?? firstMatch(PLATFORMS, text);
+    const allowed = PLATFORMS.filter((p) => platformText(categoryHint, p.name) && !wrongSystem(categoryHint, p.slug, productName));
+    const p = firstMatch(allowed, stripPlatformNoise(headline));
     platform = p && p.strength >= 3 ? p.name : undefined;
-    confidences.platform = platform ? (firstMatch(PLATFORMS, headline) ? 0.8 : 0.55) : 0;
+    if (platform) confidences.platform = 0.8;
   }
 
   // price
@@ -150,6 +180,7 @@ export function extractEntities(v: ValidatedContent, n: NormalizedCandidate): Ex
   let weighted = 0;
   let weightTotal = 0;
   for (const [field, weight] of Object.entries(CORE_WEIGHTS) as Array<[EntityField, number]>) {
+    if (field === "deviceType" && deviceTypeNotApplicable(deviceType, categoryHint)) continue;
     weighted += confidences[field] * weight;
     weightTotal += weight;
   }
@@ -169,6 +200,7 @@ export function extractEntities(v: ValidatedContent, n: NormalizedCandidate): Ex
     rating: v.rating,
     ratingScale: v.rating !== undefined ? v.ratingScale ?? (v.rating <= 5 ? 5 : v.rating <= 10 ? 10 : 100) : undefined,
     confidences,
+    categoryHint,
     lowConfidenceFields: [] as EntityField[],
     overallConfidence,
   };

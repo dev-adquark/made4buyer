@@ -45,7 +45,9 @@ the 1st and 15th, content upkeep on Mondays (`tests/unit/cron-schedule.test.ts` 
 Short jobs that share a cadence run together as one cron group (`/api/cron/<group>`, defined in
 `lib/jobs/cron-groups.ts`): `weekly-content`, `weekly-publish`, `maintenance` and
 `commerce-verify`. Each job in a group keeps its own lock and JobRun record, and a failing job
-does not stop the next. Admin → Schedules lists every job with its next run.
+does not stop the next. `reclassify-content` has its own weekly entry (Monday 08:40 UTC) and runs on
+schedule only after Admin → Automation → Scheduled reclassification is switched on (off by default).
+Admin → Schedules lists every job with its next run.
 
 `.github/workflows/scheduled-jobs.yml` can call any job by hand (workflow_dispatch) with the
 repository secrets `SITE_URL` and `CRON_SECRET`; an HTTP 409 means the job's lock was already held.

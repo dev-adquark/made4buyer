@@ -59,7 +59,7 @@ async function seed() {
   await offer(p1.id, { destinationUrl: "https://www.acme-audio.com/products/p1-b", price: null }); // d: no price
   await offer(p1.id, { destinationUrl: "https://www.acme-audio.com/products/p1-c", price: 60, listPrice: 100, linkStatus: "BROKEN" }); // e: hidden link
   await offer(p1.id, { destinationUrl: "https://www.acme-audio.com/products/p1-d", status: "STALE", linkStatus: "OFF_SITE" }); // f: hidden + stale
-  await offer(p1.id, { destinationUrl: "https://www.acme-audio.com/products/p1-e", price: 50, listPrice: 100, observedAt: ago(72 * HOUR) }); // g: FRESH past the 48 h window
+  await offer(p1.id, { destinationUrl: "https://www.acme-audio.com/products/p1-e", price: 50, listPrice: 100, observedAt: ago(216 * HOUR) }); // g: FRESH past the 192 h window
   await offer(p1.id, { destinationUrl: "https://www.acme-audio.com/products/p1-f", status: "STALE", observedAt: ago(100 * HOUR) }); // h: stale
 
   // Price rejections: 2 this month, 1 last month; another action does not count.
@@ -97,7 +97,7 @@ describe("commerceMetrics", () => {
 
     // Deals by status (lib/commerce/deal-status.ts, the functions /deals uses), from the same seed:
     // a ACTIVE · b, i UNVERIFIED (retailer, product not confirmed on the official site) · c INVALID (GBP)
-    // · d INVALID (no price) · e, f BROKEN · g EXPIRED (past 48 h) · h EXPIRED (STALE).
+    // · d INVALID (no price) · e, f BROKEN · g EXPIRED (past 192 h) · h EXPIRED (STALE).
     expect(m.dealStatus.offers.byStatus).toEqual({ ACTIVE: 1, VERIFIED: 0, EXPIRED: 2, INVALID: 2, BROKEN: 2, CONFLICTING: 0, UNVERIFIED: 2 });
     expect(m.dealStatus.offers).toMatchObject({ total: 9, stored: 9, truncated: false });
     expect(m.dealStatus.offers.topReasons.BROKEN).toEqual([{ code: "LINK_BROKEN", count: 2 }]);

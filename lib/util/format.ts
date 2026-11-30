@@ -21,7 +21,13 @@ export function availabilityLabel(v: string | null | undefined): string | null {
 export function shortDate(d: Date | string | null | undefined): string | null {
   const x = displayDate(d);
   if (!x) return null;
-  return x.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return x.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
+
+/** The moment a price was checked, to the minute and always with its zone: "Nov 26, 2026, 07:15 UTC". */
+export function checkedAtUtc(d: Date | string | null | undefined): string | null {
+  const x = displayDate(d);
+  return x ? `${shortDate(x)}, ${x.toISOString().slice(11, 16)} UTC` : null;
 }
 
 /** Dateline style for mono labels: "01 OCT 2026". Null for a missing or invalid date. */

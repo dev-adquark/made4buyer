@@ -60,9 +60,11 @@ export default function Ticker({ items, label }: { items: TickerItem[]; label: s
       {items.map((it) => (
         <li key={`${copy ? "b" : "a"}-${it.key}`} className="ticker-item" style={themeStyle(it.slug) as React.CSSProperties}>
           <span className="dot" aria-hidden="true" />
-          <span className="label">{it.label}</span>
+          {/* One link per item, so its kind and text read and click as a single unit. */}
           <Link href={it.href} tabIndex={copy ? -1 : undefined} draggable={false}>
-            {it.text}
+            <span className="label">{it.label}</span>
+            <span className="visually-hidden">: </span>
+            <span>{it.text}</span>
           </Link>
         </li>
       ))}

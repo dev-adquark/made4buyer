@@ -49,7 +49,9 @@ describe("taxonomy classifier", () => {
     expect(c.category?.slug).toBe("laptops");
     expect(c.subcategory?.slug).toBe("gaming-laptops");
     expect(c.intents.map((i) => i.slug)).toContain("gaming");
-    expect(c.platforms.map((p) => p.slug)).toContain("windows");
+    // Platforms come from the headline or source fields only: summary and body wording says nothing.
+    expect(c.platforms).toEqual([]);
+    expect(classify({ ...base, title: "Razer Blade 16 gaming laptop with Windows 11 review", productName: "Razer Blade 16 gaming laptop" }).platforms.map((p) => p.slug)).toContain("windows");
     expect(c.priceTier).toMatchObject({ slug: "premium", confidence: 0.9 });
   });
 

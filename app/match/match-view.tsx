@@ -6,6 +6,8 @@ import EmptyState from "@/components/empty-state";
 import PriceSearchResults from "@/components/price-search-results";
 import { db } from "@/lib/db";
 import { feedCategoryCounts, feedProductsForCategory } from "@/lib/feed/products";
+import { comparableSet } from "@/lib/public/compare";
+import { compareCandidates } from "@/lib/public/compare-data";
 import { findMatches } from "@/lib/public/match-engine";
 import { categoryCounts } from "@/lib/public/queries";
 import { CATEGORY_BY_SLUG, DEPARTMENTS } from "@/lib/taxonomy/definitions";
@@ -123,6 +125,8 @@ export async function MatchView({ picks: requested }: { picks: MatchPicks }) {
   const backHref = stepIndex > 0 ? matchHref(upTo(STEPS[stepIndex - 1].key)) : null;
 
   const outcome = !current && category && !empty ? await findMatches(category.slug, picks) : null;
+  // The compare link offers the best-placed matches of one product type (stored data only).
+  const compareIds = outcome ? comparableSet(await compareCandidates(outcome.products.filter((p) => p.band !== "stretch").map((p) => p.review.id))) : [];
   const answerNames = TAG_STEPS.filter((k) => picks[k] && picks[k] !== "any").map((k) => nameOf(k)).filter((n): n is string => Boolean(n));
   const stepNumber = current ? STEPS.findIndex((s) => s.key === current) + 1 : 5;
 
@@ -223,9 +227,15 @@ export async function MatchView({ picks: requested }: { picks: MatchPicks }) {
                   </p>
                 )}
                 <p className="match-legend">
-                  <span className="opt-tag reviewed">Reviewed</span> our own reviews, then a few questions to narrow them.
-                  <span className="opt-tag prices">Prices</span> no review yet: products and prices found in stores, not reviews.
-                  <span className="opt-tag none">Browse</span> nothing stored yet: opens the category page.
+                  <span>
+                    <span className="opt-tag reviewed">Reviewed</span> <span>Our own reviews, then a few questions to narrow them.</span>
+                  </span>
+                  <span>
+                    <span className="opt-tag prices">Prices</span> <span>No review yet: products and prices found in stores, not reviews.</span>
+                  </span>
+                  <span>
+                    <span className="opt-tag none">Browse</span> <span>Nothing stored yet: opens the category page.</span>
+                  </span>
                 </p>
                 {DEPARTMENTS.map((d) => {
                   const items = categoryOptions.filter((c) => CATEGORY_BY_SLUG.get(c.slug)?.department === d.slug);
@@ -307,10 +317,10 @@ export async function MatchView({ picks: requested }: { picks: MatchPicks }) {
                   </p>
                 )}
                 {outcome.products.length ? (
-                  <MatchResults outcome={outcome} categoryName={category.name} categorySlug={category.slug} answerNames={answerNames} />
+                  <MatchResults outcome={outcome} categoryName={category.name} categorySlug={category.slug} answerNames={answerNames} compareIds={compareIds} />
                 ) : (
                   <EmptyState title={`No ${category.name.toLowerCase()} product reviews yet.`} label="Match" action={<a className="btn" href="/match">Start again</a>}>
-                    We have not published a product review in this category yet{outcome.related.length ? ", only guides or comparisons (below)" : ""}. We never fill this list with products from other categories.
+                    We have not published a product review in this category yet{outcome.related.length ? ", only articles or comparisons (below)" : ""}. We never fill this list with products from other categories.
                   </EmptyState>
                 )}
                 {!outcome.products.length && <RelatedReading related={outcome.related} categoryName={category.name} />}

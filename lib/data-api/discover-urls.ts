@@ -10,7 +10,7 @@ export type UrlType = (typeof URL_TYPES)[number];
 export type UrlEntry = { url: string; path: string; type: UrlType; lastModified: string | null };
 
 /** Public static routes (the page.tsx files under app/). Hubs /reviews and /guides are added only when they have content. */
-const STATIC_PATHS = ["/", "/about", "/contact", "/disclosure", "/privacy", "/terms", "/match", "/search", "/deals", "/products", "/compare"];
+const STATIC_PATHS = ["/", "/about", "/methodology", "/contact", "/disclosure", "/privacy", "/terms", "/match", "/search", "/deals", "/products", "/compare"];
 
 let urlCache: { at: number; value: UrlEntry[] } | null = null;
 

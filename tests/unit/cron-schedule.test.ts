@@ -147,6 +147,14 @@ describe("cron groups", () => {
     for (const j of Object.values(CRON_GROUPS).flat()) expect(names, j).not.toContain(j);
   });
 
+  it("gives reclassify-content its own weekly entry at a time no other entry uses", () => {
+    expect(Object.values(CRON_GROUPS).flat()).not.toContain("reclassify-content");
+    const own = crons.filter((x) => x.path === "/api/cron/reclassify-content");
+    expect(own).toHaveLength(1);
+    expect(own[0].schedule).toMatch(/^\d+ \d+ \* \* 1$/);
+    expect(crons.filter((x) => x.schedule === own[0].schedule)).toHaveLength(1);
+  });
+
   it("lists each grouped job at its group's schedule", () => {
     const entries = scheduledEntries();
     expect(entries.find((e) => e.job === "publish-cycle")).toMatchObject({ cron: "50 7 * * 1", path: "/api/cron/weekly-publish" });

@@ -1,7 +1,7 @@
 import { runCommerceDiscover } from "@/lib/commerce/pipeline";
 import { db } from "@/lib/db";
 import { log } from "@/lib/log";
-import { CATEGORY_BY_SLUG } from "@/lib/taxonomy/definitions";
+import { CATEGORY_BY_SLUG, misfiled } from "@/lib/taxonomy/definitions";
 import { feedRow, type FeedRow } from "./products";
 
 /**
@@ -100,7 +100,8 @@ export async function mirrorApifyProducts(now = Date.now()): Promise<{ considere
     const p = o.product;
     const slugOf = (v: string | null | undefined) => (v && CATEGORY_BY_SLUG.has(v) ? v : null);
     const slug = slugOf(p.productEntityId ? entities.get(p.productEntityId) : null) ?? slugOf(p.category?.toLowerCase().replace(/[^a-z0-9]+/g, "-")) ?? (p.brand && p.brand.categories.length === 1 ? slugOf(p.brand.categories[0]) : null);
-    if (!slug) continue;
+    // A brand's only category never files its bag as a computer.
+    if (!slug || misfiled(slug, p.name, p.brand?.name)) continue;
     const raw = { id: p.id, store: p.brand?.name ?? o.seller, market: p.brand?.market ?? "US", title: p.name, brand: p.brand?.name ?? null, price: o.price, listPrice: o.listPrice, currency: o.currency, url: o.destinationUrl, image: firstImage(p.data), availability: o.availability };
     const row = feedRow(raw, now, APIFY_MAX_AGE_DAYS * 86_400_000, { lastSeen: o.observedAt.toISOString(), categorySlug: slug });
     if (!row) continue;

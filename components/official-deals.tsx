@@ -49,14 +49,13 @@ function Checked({ iso }: { iso: string }) {
 }
 
 /**
- * The card's product image (never empty: lib/images/deal-card-image.ts resolves exact → illustrative → category).
- * An exact photo is shown whole (contain); a representative one fills the box and carries a small note below.
+ * The card's image (lib/images/deal-card-image.ts): a verified photo of the exact product, shown whole,
+ * else the "Image unavailable" placeholder.
  */
 export function DealCardMedia({ image, category }: { image: DealCardImage; category: string | null | undefined }) {
   return (
     <SafeImg
       src={image.src}
-      alternates={image.alternates}
       fallback={placeholderPath(category)}
       alt={image.alt}
       width={84}
@@ -68,28 +67,6 @@ export function DealCardMedia({ image, category }: { image: DealCardImage; categ
       decoding="async"
       data-image-kind={image.kind}
     />
-  );
-}
-
-/** The small "Representative photo" note of a photo that is not the exact product (with its credit), or nothing. */
-export function RepresentativeNote({ image }: { image: DealCardImage }) {
-  if (!image.caption) return null;
-  return (
-    <span className="rep-note dc-rep" data-representative="">
-      {image.caption}
-      {image.attribution ? (
-        <>
-          {" · "}
-          {image.attributionUrl ? (
-            <a href={image.attributionUrl} rel="noopener nofollow" target="_blank">
-              {image.attribution}
-            </a>
-          ) : (
-            image.attribution
-          )}
-        </>
-      ) : null}
-    </span>
   );
 }
 
@@ -134,7 +111,6 @@ export function PriceDropCard({ d, headingLevel = 3 }: { d: PriceDrop; headingLe
             {d.savingPercent >= 1 ? ` (${d.savingPercent}%)` : ""}
           </span>
           {d.availability && <span className="dc-avail small">{d.availability}</span>}
-          {d.image && <RepresentativeNote image={d.image} />}
         </div>
       </div>
       <dl className="dc-facts">
@@ -221,7 +197,6 @@ export function CurrentPriceCard({ p, headingLevel = 3 }: { p: CurrentPrice; hea
           </span>
           <span className="small muted">No previous price stated: not a discount.</span>
           {p.availability && <span className="dc-avail small">{p.availability}</span>}
-          {p.image && <RepresentativeNote image={p.image} />}
         </div>
       </div>
       <dl className="dc-facts">

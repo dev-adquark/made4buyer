@@ -13,6 +13,7 @@ const LINKS: Array<[string, string]> = [
   ["/admin/commerce", "Commerce engine"],
   ["/admin/commerce/sources", "Commerce sources"],
   ["/admin/commerce/products", "Commerce products"],
+  ["/admin/commerce/reviewed-prices", "Reviewed prices"],
   ["/admin/commerce/deals", "Commerce deals"],
   ["/admin/commerce/runs", "Commerce runs"],
   ["/admin/guides", "AI guides"],

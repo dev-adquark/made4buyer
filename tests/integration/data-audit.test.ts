@@ -57,7 +57,7 @@ async function seed() {
   const cp1 = await db.commerceProduct.create({ data: { canonicalUrl: "https://shop.example.test/p/1", name: "Alpha Phone", productEntityId: p1.id, observedAt: new Date() } });
   await db.commerceProduct.create({ data: { canonicalUrl: "https://shop.example.test/p/1?utm_source=newsletter", name: "Alpha Phone (tracking)", observedAt: new Date() } });
   const offer = (over: Record<string, unknown>) => db.commerceOffer.create({ data: { productId: cp1.id, seller: "Shop", sellerType: "RETAILER", destinationUrl: "https://shop.example.test/p/1", price: 499, currency: "USD", observedAt: new Date(), ...over } });
-  const stale = await offer({ observedAt: new Date(Date.now() - 72 * HOUR) });
+  const stale = await offer({ observedAt: new Date(Date.now() - 216 * HOUR) });
   await offer({ destinationUrl: "https://shop.example.test/p/1?gclid=abc" }); // duplicate of `stale`
   await offer({ seller: "Other", destinationUrl: "https://other.example.test/x", price: 450, linkStatus: "BROKEN" });
 

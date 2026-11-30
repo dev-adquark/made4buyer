@@ -1,5 +1,6 @@
 import type { CommerceBrand, Prisma } from "@prisma/client";
 import seedFile from "@/data/commerce/brands.seed.json";
+import { clearReviewedPriceOnly } from "@/lib/commerce/reviewed-price/brands";
 import { config } from "@/lib/config";
 import { db } from "@/lib/db";
 import { validateOutboundUrl } from "@/lib/net/safe-fetch";
@@ -395,6 +396,7 @@ export async function updateBrand(id: string, input: BrandInput): Promise<{ ok: 
     // A new domain has its own robots.txt: the old check no longer applies.
     data: { ...windowForSave(input), ...(domainChanged ? { robotsStatus: null, robotsCheckedAt: null } : {}) },
   });
+  if (after.enabled) await clearReviewedPriceOnly(id);
   return { ok: true, before, after };
 }
 
@@ -402,6 +404,7 @@ export async function toggleBrand(id: string) {
   const before = await db.commerceBrand.findUnique({ where: { id } });
   if (!before) return null;
   const after = await db.commerceBrand.update({ where: { id }, data: { enabled: !before.enabled } });
+  if (after.enabled) await clearReviewedPriceOnly(id);
   return { before, after };
 }
 

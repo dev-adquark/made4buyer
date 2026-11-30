@@ -6,30 +6,26 @@ import { CATEGORY_BY_SLUG } from "@/lib/taxonomy/definitions";
 import type { ImageType } from "@/lib/images/provenance";
 import { isCommonsFileUrl, isFreeLicence, type CommonsImage } from "@/lib/products/commons-image";
 import { findPexelsImage, type PexelsSearchResult, type PexelsSearchStatus } from "./pexels";
-import { productTypeTopic, productTypeTopicForQuery, productTypeTopicFromContent } from "@/lib/images/product-type";
+import { productTypeTopic } from "@/lib/images/product-type";
+import { isStockPhoto, mayShowForProduct, OFFICIAL_CREDIT, RETAILER_CREDIT, type RuleAsset } from "@/lib/images/public-image-rule";
 import { imageTopic, photoMatchesTopic, type ImageTopic } from "./image-topics";
-import { commonsFileTitle, namesSeveralProducts, searchCommonsProductPhoto } from "@/lib/images/commons-search";
+import { commonsFileTitle, commonsPhotoOfAnotherProduct, searchCommonsProductPhoto } from "@/lib/images/commons-search";
 
 /**
- * Stage IMAGE_ENRICHMENT. Never blocks publishing. A wrong image is worse than no image, and every
- * slot gets a relevant image: an exact product photo first, else a clearly labelled representative photo.
+ * Stage IMAGE_ENRICHMENT. Never blocks publishing. A wrong image is worse than no image.
  *
- * Single-product content (a REVIEW, or anything with a PRIMARY product link):
+ * Single-product content (a REVIEW, or anything with a PRIMARY product link) shows only a verified
+ * photo of that exact product, else our "Image unavailable" placeholder. Never a stock photo:
  *   (1) the brand's own photo of the exact product, from its official product page (an identity-matched
  *       CommerceProduct; lib/images/review-exact-image.ts), then an identity-matched retailer page's photo,
  *   (2) a licensed photo of the exact product (Wikimedia Commons via a Wikidata "image" fact,
  *       identity-matched; see lib/products/commons-image.ts),
  *   (3) the review source's own image when explicitly licensed (Content API),
  *   (4) a Commons photo whose file title names this exact product,
- *   (5) a representative Pexels photo of the product's TYPE (read from its name / title, else
- *       its subcategory or the first type its own text names), whose own description names that type:
- *       an unused photo first, else the least-used on-topic photo (reused),
- *   (6) a representative Pexels photo of the product's CATEGORY (its description names the category topic),
- *   (7) our neutral category placeholder, only when no photo provider can answer at all.
- *   Never a keyword-matched "product" stock photo, never another product's exact photo.
- * Category-level content (comparisons, buying guides, AI guides):
- *   (1) the source's licensed image, (2) a representative topic photo whose own
- *   description is about the topic (Pexels), (3) the neutral category placeholder.
+ *   (5) the placeholder.
+ * Editorial content (guides, comparisons, buying guides, AI articles):
+ *   (1) the source's licensed image, (2) a representative topic photo whose own description is about
+ *   the topic (Pexels), labelled "Representative photo", (3) the placeholder.
  *
  * License safety is only VERIFIED when explicitly established (payload flag, operator-level
  * CONTENT_API_IMAGES_LICENSED, the Pexels License, or a free Commons licence); a license string
@@ -104,13 +100,11 @@ export type ImageInput = {
   categorySlug?: string | null;
   subcategorySlug?: string | null;
   title?: string;
-  /** The content's own words (subcategory, summary, opening of the body): read for the product type when the name and title state none. */
-  prose?: string;
   /** Content kind: only a single-product REVIEW may get a "product" photo. */
   kind?: string | null;
   /**
    * The content is about one product (a REVIEW, or it has a PRIMARY product link). Defaults to
-   * true unless `kind` names category-level content. Single-product content never gets a stock photo.
+   * true unless `kind` names editorial content. Single-product content never gets a stock photo.
    */
   singleProduct?: boolean;
   /** Validated, licensed photos of the exact product, best first (lib/products/commons-image.ts). */
@@ -163,8 +157,7 @@ type ServiceImage = {
 async function fromService(input: ImageInput, topic?: ImageTopic): Promise<{ image?: ServiceImage; reason?: string; providerStatus?: PexelsSearchStatus }> {
   if (config.images.pexelsKey()) {
     const p = await findPexelsImage(
-      // The lookup is always for an ILLUSTRATIVE photo, never a keyword "product" photo: of the
-      // product type for single-product pages, of the topic for category-level content.
+      // The lookup is always for an ILLUSTRATIVE topic photo of editorial content, never a "product" photo.
       { productName: input.productName, brand: input.brand, title: input.title, categorySlug: input.categorySlug, subcategorySlug: input.subcategorySlug, kind: topic ? "PRODUCT_TYPE" : input.kind && input.kind !== "REVIEW" ? input.kind : "BUYING_GUIDE" },
       { exclude: input.excludePhotoIds, cache: input.searchCache, topic, usage: input.photoUsage, never: input.neverReusePhotoIds },
     );
@@ -251,10 +244,10 @@ async function fromProductImages(images: CommonsImage[], issues: ImageDecision["
   for (const img of images) {
     // Defence in depth: the lookup validated these, but never show an unlicensed or off-Commons file.
     if (!isCommonsFileUrl(img.url) || !isFreeLicence(img.license)) continue;
-    // A group shot (its file title names several products) is never one product's exact photo.
-    const title = commonsFileTitle(img.filePageUrl) ?? commonsFileTitle(img.url);
-    if (title && namesSeveralProducts(title, product.productName, product.brand)) {
-      issues.push({ code: "IMAGE_ENRICHMENT_FAILED", message: `Commons file names several products, not this product's exact photo: ${title}`.slice(0, 300) });
+    // A group shot or another model (by its file title) is never this product's exact photo.
+    const page = commonsFileTitle(img.filePageUrl) ? img.filePageUrl : img.url;
+    if (commonsPhotoOfAnotherProduct(page, product.productName, product.brand)) {
+      issues.push({ code: "IMAGE_ENRICHMENT_FAILED", message: `Commons file names several products or another model, not this product's exact photo: ${commonsFileTitle(page)}`.slice(0, 300) });
       continue;
     }
     const probe = await probeImage(img.url);
@@ -285,7 +278,7 @@ async function fromProductImages(images: CommonsImage[], issues: ImageDecision["
 }
 
 /** The brand's own (or an identity-matched retailer's) photo of the exact product, if one loads. */
-async function fromExactImages(images: ExactProductImage[], issues: ImageDecision["issues"]): Promise<ImageDecision | null> {
+export async function fromExactImages(images: ExactProductImage[], issues: ImageDecision["issues"]): Promise<ImageDecision | null> {
   for (const img of images) {
     if (!/^https:\/\//i.test(img.url) && !isLoopbackForTests(img.url)) continue;
     const probe = await probeImage(img.url);
@@ -302,9 +295,9 @@ async function fromExactImages(images: ExactProductImage[], issues: ImageDecisio
       height: img.height,
       // The publisher's own product photo, shown linked to its product page (as on deal cards).
       licenseState: "PROVIDER_ASSERTED",
-      license: official ? "Manufacturer product image, linked to the official product page" : "Retailer product image, linked to the retailer's product page",
-      attribution: img.publisher ? `Image: ${img.publisher}` : official ? "Image: official product page" : "Image: retailer product page",
-      attributionUrl: img.pageUrl,
+      license: img.basis.endsWith(":owner-official-image") ? "Official image published by the maker, selected by hand" : official ? "Manufacturer product image, linked to the official product page" : "Retailer product image, linked to the retailer's product page",
+      // Neutral public credit: no third-party site name or link (the page URL stays in sourcePageUrl).
+      attribution: official ? OFFICIAL_CREDIT : RETAILER_CREDIT,
       sourcePageUrl: img.pageUrl,
       altText: img.alt ?? undefined,
       subject: "PRODUCT",
@@ -329,8 +322,8 @@ function isLoopbackForTests(url: string): boolean {
   }
 }
 
-/** A representative Pexels photo decision (type or category topic). */
-function stockDecision(image: ServiceImage, probe: { contentType: string }, imageType: "illustrative-product-type" | "illustrative-category", issues: ImageDecision["issues"], basis: string): ImageDecision {
+/** A representative Pexels photo decision for editorial content. */
+function stockDecision(image: ServiceImage, probe: { contentType: string }, issues: ImageDecision["issues"]): ImageDecision {
   const licenseState = licenseStateOf(Boolean(image.licenseVerified), image.license);
   if (licenseState === "UNVERIFIED") issues.push({ code: "LICENSE_UNVERIFIED", message: "Image service returned no license information" });
   return {
@@ -346,12 +339,12 @@ function stockDecision(image: ServiceImage, probe: { contentType: string }, imag
     attributionUrl: image.attributionUrl,
     // A stock/service photo is never presented as a product.
     subject: "ILLUSTRATIVE",
-    imageType,
+    imageType: "illustrative-category",
     providerPhotoId: image.providerPhotoId,
     searchQuery: image.searchQuery,
     altText: image.altText,
     photographerUrl: image.photographerUrl,
-    matchBasis: `${basis}${image.reused ? ":reused-on-topic" : ""}`,
+    matchBasis: `pexels:topic${image.reused ? ":reused-on-topic" : ""}`,
     enrichmentStatus: "ENRICHED",
     isFallback: false,
     verifiedAt: new Date(),
@@ -359,41 +352,36 @@ function stockDecision(image: ServiceImage, probe: { contentType: string }, imag
   };
 }
 
-/** The topic of a category-level representative photo (the category's own topic). */
-export function categoryImageTopic(categorySlug: string | null | undefined): ImageTopic | null {
-  if (!categorySlug) return null;
-  const t = imageTopic({ title: "", productName: "", categorySlug });
-  return t ? { ...t, key: `category:${categorySlug}` } : null;
-}
-
 /**
- * True when a stored stock photo still passes today's relevance rule for this content: its own
- * description must name the product type (read from the name / title; when they state none, the
- * type the photo was searched for, recovered from its stored query), or the topic for category content.
+ * True when a stored stock photo still passes today's rule for this content: never for a single
+ * product; for editorial content its own description must name the article's topic (the product type
+ * its title names, else its category's topic).
  */
-export function stockPhotoStillRelevant(altText: string | null | undefined, input: { productName: string; title?: string | null; categorySlug?: string | null; subcategorySlug?: string | null; singleProduct: boolean; searchQuery?: string | null; imageType?: string | null }): boolean {
-  // A single-product page's category photo (last resort before the placeholder): it must be about the category.
-  if (input.singleProduct && input.imageType === "illustrative-category") {
-    const cat = categoryImageTopic(input.categorySlug);
-    return Boolean(cat && altText && photoMatchesTopic(altText, cat));
-  }
-  const typeTopic = productTypeTopic({ productName: input.productName, title: input.title, categorySlug: input.categorySlug });
-  const topic = typeTopic ?? (input.singleProduct ? productTypeTopicForQuery(input.searchQuery) : imageTopic({ title: input.title ?? input.productName, productName: input.productName, categorySlug: input.categorySlug, subcategorySlug: input.subcategorySlug }));
+export function stockPhotoStillRelevant(altText: string | null | undefined, input: { productName: string; title?: string | null; categorySlug?: string | null; subcategorySlug?: string | null; singleProduct: boolean }): boolean {
+  if (input.singleProduct) return false;
+  const topic = productTypeTopic({ productName: input.productName, title: input.title, categorySlug: input.categorySlug }) ?? imageTopic({ title: input.title ?? input.productName, productName: input.productName, categorySlug: input.categorySlug, subcategorySlug: input.subcategorySlug });
   return Boolean(topic && altText && photoMatchesTopic(altText, topic));
 }
 
 /**
- * Display guard: only relevant images are ever shown. A stored stock photo that fails today's
- * relevance rule is dropped (the caller then shows the neutral category image). Licensed product
- * photos (Commons, the source's licensed image) and our placeholders pass unchanged.
+ * Display guard. A single product shows only a photo of that product (a stored stock or illustrative
+ * photo, and a Commons file of another model, are dropped); editorial content shows a stock photo only while it is on topic. A dropped image
+ * leaves the placeholder.
  */
-export function relevantImage<T extends { sourceType: string; altText?: string | null; searchQuery?: string | null; imageType?: string | null }>(
+export function relevantImage<T extends RuleAsset & { altText?: string | null }>(
   asset: T | null | undefined,
-  ctx: { productName: string; title?: string | null; categorySlug?: string | null; subcategorySlug?: string | null; singleProduct: boolean },
+  ctx: { productName: string; brand?: string | null; title?: string | null; categorySlug?: string | null; subcategorySlug?: string | null; singleProduct: boolean },
 ): T | null {
   if (!asset) return null;
-  if (asset.sourceType !== "ENRICHMENT_SERVICE") return asset;
-  return stockPhotoStillRelevant(asset.altText, { ...ctx, searchQuery: asset.searchQuery, imageType: asset.imageType }) ? asset : null;
+  if (ctx.singleProduct) {
+    const wrongModel = asset.sourceType === "WIKIMEDIA_COMMONS" && commonsPhotoOfAnotherProduct(asset.sourceUrl ?? asset.cdnUrl, ctx.productName, ctx.brand);
+    return mayShowForProduct(asset) && !wrongModel ? asset : null;
+  }
+  // A stock file stored as anything but a labelled illustration is never shown.
+  if (asset.sourceType !== "ENRICHMENT_SERVICE") return isStockPhoto(asset) && asset.subject !== "ILLUSTRATIVE" ? null : asset;
+  // A keyword stock photo stored as a product itself is never shown.
+  if (asset.subject === "PRODUCT") return null;
+  return stockPhotoStillRelevant(asset.altText, ctx) ? asset : null;
 }
 
 export async function enrichImage(input: ImageInput): Promise<ImageDecision> {
@@ -412,7 +400,8 @@ export async function enrichImage(input: ImageInput): Promise<ImageDecision> {
     if (product) return product;
   }
 
-  if (input.imageUrl) {
+  // A stock file is never a product's photo, whatever supplied it.
+  if (input.imageUrl && !(single && isStockPhoto({ sourceType: "CONTENT_API", sourceUrl: input.imageUrl }))) {
     const licenseState = licenseStateOf(Boolean(input.imageLicenseVerified) || config.contentApi.imagesLicensed(), input.imageLicense);
     // A source image we may not show (e.g. a scraped publisher's own image) is skipped, so the
     // next source gets its turn instead of the page falling back to a placeholder.
@@ -448,51 +437,27 @@ export async function enrichImage(input: ImageInput): Promise<ImageDecision> {
       const found = await fromProductImages([commons], issues, input);
       if (found) return found;
     }
-    // 3. A representative photo of this KIND of product (its type read from the product name / title,
-    // else its subcategory or the first type its own text names), accepted only if the photo's own
-    // description names that type: an unused photo first, else the least-used on-topic photo.
-    const topic = productTypeTopic({ productName: input.productName, title: input.title, categorySlug: input.categorySlug }) ?? productTypeTopicFromContent({ subcategorySlug: input.subcategorySlug, prose: input.prose });
-    let reason = topic ? undefined : "neither its name, title, subcategory nor text states its product type";
-    let providerStatus: PexelsSearchStatus | undefined;
-    if (topic) {
-      const typed = await fromService(input, topic);
-      if (typed.image && typed.image.subject === "ILLUSTRATIVE") {
-        const probe = await probeImage(typed.image.url);
-        if (probe.ok) return stockDecision(typed.image, probe, "illustrative-product-type", issues, "pexels:product-type");
-        issues.push({ code: "IMAGE_ENRICHMENT_FAILED", message: `Representative photo unusable: ${probe.reason}` });
-      }
-      reason = typed.reason ?? `no on-topic photo of ${topic.label}`;
-      providerStatus = typed.providerStatus;
-    }
-    // 4. A representative photo of the product's category (never an unrelated photo), unless the provider stopped us.
-    const cat = providerStatus ? null : categoryImageTopic(input.categorySlug);
-    if (cat) {
-      const c = await fromService(input, cat);
-      if (c.image && c.image.subject === "ILLUSTRATIVE") {
-        const probe = await probeImage(c.image.url);
-        if (probe.ok) return stockDecision(c.image, probe, "illustrative-category", issues, "pexels:category");
-        issues.push({ code: "IMAGE_ENRICHMENT_FAILED", message: `Category photo unusable: ${probe.reason}` });
-      }
-      providerStatus = c.providerStatus;
-      reason = `${reason ?? ""}${reason ? "; " : ""}${c.reason ?? `no on-topic photo of ${cat.label}`}`;
-    }
-    // 5. No photo provider could answer: the neutral category image.
-    return neutralCategoryDecision(input.categorySlug, issues, `no licensed photo of this product, and ${reason ?? "no photo provider available"}`, providerStatus);
+    return neutralCategoryDecision(input.categorySlug, issues, "no verified photo of this product");
   }
 
-  // Category-level content: a labelled illustrative photo. When the title names a product type
+  // Editorial content: a labelled illustrative photo. When the title names a product type
   // ("electric shavers", "espresso machine", "carry-on luggage") that type is the topic; otherwise
   // the category's topic.
   const service = await fromService(input, productTypeTopic({ productName: input.productName, title: input.title, categorySlug: input.categorySlug }) ?? undefined);
   if (service.image) {
     const probe = await probeImage(service.image.url);
-    if (probe.ok) return stockDecision(service.image, probe, "illustrative-category", issues, "pexels:topic");
+    if (probe.ok) return stockDecision(service.image, probe, issues);
     issues.push({ code: "IMAGE_ENRICHMENT_FAILED", message: `Image service result unusable: ${probe.reason}` });
   } else if (service.reason && (config.images.enrichmentUrl() || config.images.pexelsKey())) {
     issues.push({ code: "IMAGE_ENRICHMENT_FAILED", message: service.reason });
   }
 
   return neutralCategoryDecision(input.categorySlug, issues, service.reason ?? "no image source available", service.providerStatus);
+}
+
+/** Whether a category photo may stand in for this item (editorial content only, on topic). */
+export function categoryPhotoFits(alt: string | null | undefined, item: { productName: string; title?: string | null; categorySlug?: string | null; subcategorySlug?: string | null; singleProduct: boolean }): boolean {
+  return stockPhotoStillRelevant(alt, item);
 }
 
 /**

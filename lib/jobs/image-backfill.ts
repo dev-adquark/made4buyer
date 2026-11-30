@@ -7,7 +7,8 @@ import { revalidateReviewPaths } from "@/lib/pipeline/revalidate-paths";
 import { imageRank, loadSourceContent, runImageStage } from "@/lib/pipeline/stages";
 
 /**
- * enrich-images: gives every published or QA review a real, licensed image where one exists.
+ * enrich-images: gives every published or QA review a real, licensed image where one exists (a single
+ * product only its own verified photo, editorial pages also a topic photo).
  *
  * - Idempotent: a review whose primary image is a working Pexels/licensed image is skipped.
  * - Broken images (URL no longer loads) are replaced; good images are never downgraded.
@@ -40,7 +41,7 @@ export async function runImageBackfill(trigger: string, opts: { limit?: number; 
     // Published pages first, newest first.
     orderBy: [{ status: "asc" }, { publishedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
     take: opts.limit ?? 60,
-    include: { images: { where: { isPrimary: true }, take: 1 } },
+    include: { images: { where: { isPrimary: true }, take: 1 }, contentEntities: { where: { role: "PRIMARY" }, take: 1, select: { id: true } } },
   });
   reviews.sort((a, b) => Number(b.status === "PUBLISHED") - Number(a.status === "PUBLISHED"));
 
@@ -54,7 +55,7 @@ export async function runImageBackfill(trigger: string, opts: { limit?: number; 
     // A Pexels "product" photo that no longer passes the relevance rule is re-chosen.
     const misidentified = Boolean(current?.subject === "PRODUCT" && current.providerPhotoId?.startsWith("pexels:") && (review.kind !== "REVIEW" || !stillShowsProduct(current.altText ?? "", review.productName, review.brand)));
     // Already has a working licensed image (Pexels or a licensed feed image): nothing to do.
-    if (working && !misidentified && current.licenseState !== "UNVERIFIED" && imageRank(current) > 0) {
+    if (working && !misidentified && current.licenseState !== "UNVERIFIED" && imageRank(current, review.kind === "REVIEW" || review.contentEntities.length > 0 ? { singleProduct: true } : undefined) > 0) {
       out.skippedGood++;
       out.items.push({ slug: review.slug, outcome: "kept", subject: current.subject, photo: current.providerPhotoId });
       continue;

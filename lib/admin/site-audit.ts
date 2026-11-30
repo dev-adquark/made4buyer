@@ -6,7 +6,7 @@ import { safeFetch } from "@/lib/net/safe-fetch";
  * crawled pages. Uses the SSRF-safe client, so private/loopback targets are refused.
  */
 
-export const AUDIT_SEEDS = ["/", "/search?q=laptop", "/compare", "/about", "/disclosure", "/privacy", "/admin/login", "/robots.txt", "/sitemap.xml", "/api/health"];
+export const AUDIT_SEEDS = ["/", "/search?q=laptop", "/compare", "/about", "/methodology", "/disclosure", "/privacy", "/admin/login", "/robots.txt", "/sitemap.xml", "/api/health"];
 
 export type AuditEntry = { url: string; status: number; ok: boolean; error?: string };
 

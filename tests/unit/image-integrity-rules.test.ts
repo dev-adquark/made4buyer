@@ -6,6 +6,7 @@ import SafeImg from "@/components/safe-img";
 import { classifyImage, countImages, showsCategoryFallback, type ImageRow } from "@/lib/images/admin-stats";
 import { commonsFileTitle, fileTitleMatches, namesSeveralProducts } from "@/lib/images/commons-search";
 import { dealImage, extractOfficialProductImages, storedDealImages } from "@/lib/images/deal-image";
+import { parseSeedList } from "@/lib/commerce/reviewed-price/mapping";
 import { OFFICIAL_IMAGE_DOMAINS } from "@/lib/images/remote-patterns";
 import { registrableDomain } from "@/lib/products/page-extract";
 
@@ -102,6 +103,11 @@ describe("dealImage: the official page's own photo of that exact product, else n
     expect(storedDealImages({ productImages: [{ src: "x", source: "bogus" }, { src: "https://www.samsung.com/a.jpg", source: "og:image" }] })).toHaveLength(1);
   });
 
+  it("every owner-list brand's official domain is on the reviewed list (its photo reaches deal cards)", () => {
+    const domains = parseSeedList(readFileSync("data/commerce/reviewed-product-urls.csv", "utf8"))
+      .flatMap((r) => (r.domain ? [registrableDomain(r.domain.toLowerCase())] : []));
+    expect(domains.filter((d) => !OFFICIAL_IMAGE_DOMAINS.includes(d))).toEqual([]);
+  });
   it("every seed brand's official domain is optimizer-allowed (deal photos are never hotlinked)", () => {
     const seed = JSON.parse(readFileSync("data/commerce/brands.seed.json", "utf8")) as Array<{ officialDomain: string }>;
     const missing = seed.map((b) => registrableDomain(b.officialDomain.toLowerCase())).filter((d) => !OFFICIAL_IMAGE_DOMAINS.includes(d));

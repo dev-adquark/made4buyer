@@ -5,17 +5,26 @@ import { log } from "@/lib/log";
 type ReviewRef = { slug: string; categorySlug?: string | null; brandSlug?: string | null };
 export type RevalidationTarget = { path: string; type?: "page" };
 
+/** Cached listing views a review can be listed on, including their per-filter state routes (lib/public/listing-routes.ts). */
+const LISTING_TARGETS: RevalidationTarget[] = [
+  { path: "/reviews" },
+  { path: "/guides" },
+  { path: "/match" },
+  { path: "/compare" },
+  { path: "/reviews/v/[state]", type: "page" },
+  { path: "/guides/v/[state]", type: "page" },
+  { path: "/match/v/[state]", type: "page" },
+];
+
 /**
  * Every cached (ISR) public page a review or one of its offers appears on: the review, the home
- * page, its brand hub and every product hub. Product hubs are purged as a route
- * (`/product/[slug]`: all cached product pages) because a review's product links are not known
- * here; they regenerate lazily on their next request. Category, listing and search pages read
- * the query string and render per request; their paths are purged anyway (a no-op while they
- * are dynamic) so they stay correct if they become cached.
+ * page, its category and brand hubs, the listing views and every product hub. Dynamic routes are
+ * purged as a whole (`/product/[slug]`, the filter-state routes) because the affected pages are not
+ * known here; they regenerate lazily on their next request.
  */
 export function reviewRevalidationTargets(review: ReviewRef): RevalidationTarget[] {
-  const targets: RevalidationTarget[] = [{ path: `/review/${review.slug}` }, { path: "/" }, { path: "/sitemap.xml" }, { path: "/product/[slug]", type: "page" }];
-  if (review.categorySlug) targets.push({ path: `/category/${review.categorySlug}` });
+  const targets: RevalidationTarget[] = [{ path: `/review/${review.slug}` }, { path: "/" }, { path: "/sitemap.xml" }, { path: "/product/[slug]", type: "page" }, ...LISTING_TARGETS];
+  if (review.categorySlug) targets.push({ path: `/category/${review.categorySlug}` }, { path: "/category/[slug]/v/[state]", type: "page" });
   if (review.brandSlug) targets.push({ path: `/brand/${review.brandSlug}` });
   return targets;
 }

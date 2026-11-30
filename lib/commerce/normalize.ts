@@ -1,4 +1,4 @@
-import { normalizeUrl } from "@/lib/pipeline/apify";
+import { normalizeUrl } from "@/lib/net/robots";
 import { extractOffersFromJsonLd, extractProductFromJsonLd, registrableDomain, type JsonLdOffer } from "@/lib/products/page-extract";
 import type { ExtractedProduct } from "@/lib/products/types";
 import { evaluatePriceBlocks, type HtmlListPriceType } from "./html-price";

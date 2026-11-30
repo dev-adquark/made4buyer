@@ -1,3 +1,4 @@
+import { shownKind } from "./content-kind";
 import net from "node:net";
 import { config } from "@/lib/config";
 import { db } from "@/lib/db";
@@ -154,6 +155,7 @@ export async function loadRetailerLinks(reviewId: string): Promise<RetailerLink[
     select: {
       status: true,
       kind: true,
+      canonicalTitle: true,
       brand: true,
       source: true,
       sourceUrl: true,
@@ -172,7 +174,7 @@ export async function loadRetailerLinks(reviewId: string): Promise<RetailerLink[
       })
     : [];
   const links = retailerLinksFor(
-    { status: review.status, kind: review.kind, brand: review.brand, sourceUrl: review.sourceUrl, canonicalUrl: review.canonicalUrl, sourceName: review.entities?.source ?? null, sourceProductUrl: review.sourceProductUrl, facts },
+    { status: review.status, kind: shownKind(review), brand: review.brand, sourceUrl: review.sourceUrl, canonicalUrl: review.canonicalUrl, sourceName: review.entities?.source ?? null, sourceProductUrl: review.sourceProductUrl, facts },
     { siteUrl: config.siteUrl() },
   );
   if (!primary || !links.length) return links;

@@ -12,8 +12,8 @@ import { publishedGuides } from "@/lib/public/queries";
 export async function guidesMetadata(state: GuidesState): Promise<Metadata> {
   const { total } = await publishedGuides(1);
   return {
-    title: "Buying guides",
-    description: "Buying guides and articles from Made4Buyers.",
+    title: "Articles",
+    description: "Articles from Made4Buyers: what to look for before you buy.",
     alternates: { canonical: "/guides" },
     robots: total === 0 || state.noindex ? { index: false, follow: true } : undefined,
   };
@@ -28,9 +28,9 @@ export async function GuidesView({ state }: { state: GuidesState }) {
     <main>
       <section className="page-hero">
         <div className="wrap">
-          <Breadcrumbs items={[{ name: "Home", href: "/" }, { name: "Buying guides", href: "/guides" }]} />
-          <h1>Buying guides</h1>
-          <p className="lede">What to look for before you buy. {total ? `${total === 1 ? "1 guide" : `${total} guides`} published.` : ""}</p>
+          <Breadcrumbs items={[{ name: "Home", href: "/" }, { name: "Articles", href: "/guides" }]} />
+          <h1>Articles</h1>
+          <p className="lede">What to look for before you buy. {total ? `${total === 1 ? "1 article" : `${total} articles`} published.` : ""}</p>
         </div>
       </section>
       <section className="section">
@@ -38,8 +38,8 @@ export async function GuidesView({ state }: { state: GuidesState }) {
           {rows.length ? (
             <ReviewGrid reviews={rows} eagerCount={3} headingLevel={2} />
           ) : (
-            <EmptyState title="No buying guides are published yet." action={<Link className="btn" href="/reviews">Browse reviews</Link>}>
-              Guides appear here as they are published.
+            <EmptyState title="No articles are published yet." action={<Link className="btn" href="/reviews">Browse reviews</Link>}>
+              Articles appear here as they are published.
             </EmptyState>
           )}
           {pages > 1 && (

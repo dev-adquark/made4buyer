@@ -28,7 +28,7 @@ already hold for the product. Adding an approved product API means adding a sour
   independent sites, or a manufacturer/feed fact matched by an identifier, is `VERIFIED`; a single
   other source is `SUPPORTED`; close-authority disagreement is `CONFLICTING` and not shown.
 - **Freshness by volatility:** price, availability and retailer data go stale after
-  `PRODUCT_PRICE_MAX_AGE_HOURS` (48 h) and are then not shown; ratings, descriptions and features
+  `PRODUCT_PRICE_MAX_AGE_HOURS` (192 h, 8 days) and are then not shown; ratings, descriptions and features
   after 30 days; identity and specs after a year. Facts are re-fetched at half their life.
 - **Price tier** only from a current verified USD price against the category's published bands
   (`priceBands` in `lib/taxonomy/definitions.ts`); the methodology is stored and shown in Admin.

@@ -5,6 +5,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { themeStyle } from "@/lib/taxonomy/themes";
 import { useCategoryName } from "./category-names";
 import { usePresence } from "./presence";
+import SafeImg from "./safe-img";
+import { thumbSrc } from "@/lib/images/public-image-rule";
 
 type Suggestion = { slug: string; title: string; productName: string; brand: string | null; categorySlug: string | null; image: string; kind: "REVIEW" | "AI_GUIDE" | "COMPARISON" | "BUYING_GUIDE" };
 
@@ -99,7 +101,7 @@ export default function SearchCombobox({ variant = "header", defaultValue = "", 
           aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
           autoComplete="off"
           maxLength={100}
-          placeholder={variant === "hero" ? "Try “MacBook Air” or “Pixel”" : "Search products, brands and guides"}
+          placeholder={variant === "hero" ? "Try “MacBook Air” or “Pixel”" : "Search products, brands and articles"}
           value={q}
           autoFocus={autoFocus}
           onChange={(e) => {
@@ -127,11 +129,11 @@ export default function SearchCombobox({ variant = "header", defaultValue = "", 
                 style={{ ...themeStyle(s.categorySlug), "--i": i } as React.CSSProperties}
               >
                 <a href={`/review/${s.slug}`} tabIndex={-1} onMouseEnter={() => setActive(i)}>
-                  <img src={s.image} alt="" width={56} height={40} loading="lazy" />
+                  <SafeImg src={thumbSrc(s.image)} fallback="/placeholders/general.svg" responsive={false} alt="" width={56} height={40} loading="lazy" />
                   <span>
-                    <span className="s-title">{s.productName}</span>
+                    <span className="s-title">{s.kind === "REVIEW" ? s.productName : s.title}</span>
                     <span className="s-meta">
-                      {s.kind === "AI_GUIDE" && <span className="pill plain">Guide</span>}
+                      {(s.kind === "AI_GUIDE" || s.kind === "BUYING_GUIDE") && <span className="pill plain">Article</span>}
                       {s.categorySlug && <span className="pill">{categoryName(s.categorySlug)}</span>}
                       {s.brand && <span className="pill plain">{s.brand}</span>}
                     </span>

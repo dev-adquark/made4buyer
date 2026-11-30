@@ -54,8 +54,8 @@ describe("searchPrices", () => {
     expect(stub.requests).toHaveLength(0);
   });
 
-  it("drops a result whose stated check time is outside the 48 h price window", async () => {
-    reply = () => ({ body: { results: [item({ checked_at: new Date(Date.now() - 5 * 86_400_000).toISOString() }), item({ name: "Fresh", url: "https://frame.work/fresh", checked_at: new Date(Date.now() - 3_600_000).toISOString() })] } });
+  it("drops a result whose stated check time is outside the 8-day price window", async () => {
+    reply = () => ({ body: { results: [item({ checked_at: new Date(Date.now() - 9 * 86_400_000).toISOString() }), item({ name: "Fresh", url: "https://frame.work/fresh", checked_at: new Date(Date.now() - 3_600_000).toISOString() })] } });
     expect((await searchPrices("laptop")).hits.map((h) => h.name)).toEqual(["Fresh"]);
   });
 

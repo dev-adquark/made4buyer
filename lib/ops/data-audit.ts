@@ -7,7 +7,7 @@ import { audit, SYSTEM_ACTOR, type AuditContext } from "@/lib/security/audit";
 /**
  * Data-integrity audit of published content and commerce data. Every check is a query against
  * stored data. The only writes are one safe, audited status correction:
- *   - FRESH offers older than PRODUCT_PRICE_MAX_AGE_HOURS (default 48 h) → STALE
+ *   - FRESH offers older than PRODUCT_PRICE_MAX_AGE_HOURS (default 192 h) → STALE
  * Nothing is ever deleted, no article is rewritten and no value is filled in.
  */
 
@@ -189,7 +189,7 @@ export const CHECKS: Check[] = [
     key: "stale-fresh-offers",
     category: "STALE",
     label: "Offers older than the price max age still marked FRESH",
-    rule: "CommerceOffer status FRESH with observedAt older than PRODUCT_PRICE_MAX_AGE_HOURS (default 48 h).",
+    rule: "CommerceOffer status FRESH with observedAt older than PRODUCT_PRICE_MAX_AGE_HOURS (default 192 h).",
     unit: "offers",
     safeFix: "Marked STALE (row kept).",
     count: (c) => db.commerceOffer.count({ where: staleOfferWhere(c) }),

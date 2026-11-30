@@ -1,3 +1,4 @@
+import { reportApifyRun } from "@/lib/universal-control/client";
 import type { CommerceBrand, CommerceRawRecord, CommerceRun, Prisma } from "@prisma/client";
 import { getSwitches } from "@/lib/automation/settings";
 import { PRODUCT_IMAGES_VERSION } from "@/lib/images/deal-image";
@@ -26,6 +27,7 @@ import { loadSummaryFacts } from "@/lib/products/current-facts";
 import { verifyOfficial } from "./official";
 import { PRODUCT_PAGE_FUNCTION } from "./page-functions/product";
 import { revalidateCommerce } from "./revalidate";
+import { CONFIRMED_REASON } from "./reviewed-price/mapping";
 import { syncSeedFields } from "./seed-sync";
 import { normalizeDestinationUrl, onDomain } from "./urls";
 import { recordIdentityDecision, recordPriceChange, recordPriceRejected } from "./verification-events";
@@ -103,11 +105,15 @@ async function apify<T>(path: string, init: { method?: "GET" | "POST"; body?: un
     throw new PipelineError("APIFY_AUTH_FAILED", `Apify rejected the request (HTTP ${res.status}${type ? `, ${type}` : ""})`, { status: res.status }, false);
   }
   if (!res.ok) throw new PipelineError("APIFY_RUN_FAILED", `Apify request failed: ${res.error ? res.error.kind : `HTTP ${res.status}`}`, { status: res.status }, true);
+  let parsed: T;
   try {
-    return JSON.parse(res.body ?? "") as T;
+    parsed = JSON.parse(res.body ?? "") as T;
   } catch {
     throw new PipelineError("APIFY_RESPONSE_INVALID", "Apify returned invalid JSON");
   }
+  // Universal Control: a finished run's status carries the amount Apify charged (reported once per run).
+  await reportApifyRun((parsed as { data?: unknown } | null)?.data);
+  return parsed;
 }
 
 const actorPath = () => `/acts/${encodeURIComponent(commerceActorId().replace("/", "~"))}`;
@@ -628,7 +634,7 @@ export async function refreshSummary(entityId: string, now: Date) {
   }
 }
 
-async function writeOffers(productId: string, brand: CommerceBrand, n: NormalizedCommerceRecord & { ok: true }, source: FactSource, raw: CommerceRawRecord, now: Date, opts: { requirePrice?: boolean } = {}): Promise<number> {
+async function writeOffers(productId: string, brand: CommerceBrand, n: NormalizedCommerceRecord & { ok: true }, source: FactSource, raw: CommerceRawRecord, now: Date, opts: { requirePrice?: boolean; replay?: boolean } = {}): Promise<number> {
   const seen = new Set<string>();
   let written = 0;
   for (const o of n.offers) {
@@ -663,7 +669,9 @@ async function writeOffers(productId: string, brand: CommerceBrand, n: Normalize
       status: "FRESH",
     };
     const key = { productId_destinationUrl: { productId, destinationUrl: dest } };
-    const before = await db.commerceOffer.findUnique({ where: key, select: { price: true, listPrice: true, currency: true } });
+    const before = await db.commerceOffer.findUnique({ where: key, select: { price: true, listPrice: true, currency: true, observedAt: true } });
+    // A stored page processed again never replaces an observation made after it was read.
+    if (opts.replay && before && before.observedAt > now) continue;
     const offer = await db.commerceOffer.upsert({
       where: key,
       // Affiliate fields are set only by a real affiliate provider; this pipeline never invents one.
@@ -687,7 +695,8 @@ export function standaloneIdentity(n: NormalizedCommerceRecord & { ok: true }, b
   return onDomain(n.pageUrl, brand.officialDomain) && !!p.name?.trim() && [p.sku, p.gtin, p.mpn, p.model].some((v) => typeof v === "string" && v.trim().length >= 2);
 }
 
-async function processRaw(brand: CommerceBrand, raw: CommerceRawRecord, now: Date, cache: Map<string, Candidate[]>): Promise<ItemOutcome> {
+/** `replay`: the page was stored by an earlier attempt, so `now` is the time it was read, not this run's. */
+async function processRaw(brand: CommerceBrand, raw: CommerceRawRecord, now: Date, cache: Map<string, Candidate[]>, replay = false): Promise<ItemOutcome> {
   const n = normalizeCommerceRecord(raw.payload, { market: brand.market });
   if (!n.ok) return { url: raw.url, result: "NOT_EXTRACTED", reason: `${n.code}: ${n.reason}` };
   // A page reached from a deal page (or a deal page that returned a product) must itself be a product
@@ -703,6 +712,10 @@ async function processRaw(brand: CommerceBrand, raw: CommerceRawRecord, now: Dat
   // The brand's own official site names its own products: a page there that omits "brand" in its
   // structured data is still that brand's product (provenance: the official domain).
   if (!n.product.brand && onDomain(n.pageUrl, brand.officialDomain)) n.product.brand = brand.name;
+  // A page an admin confirmed for a reviewed product keeps that identity: only reviewed-price-check (stricter) updates it.
+  if (await db.commerceProduct.count({ where: { canonicalUrl: n.canonicalUrl, identityReason: { startsWith: CONFIRMED_REASON } } })) {
+    return { url: raw.url, result: "NOT_EXTRACTED", reason: "ADMIN_CONFIRMED_URL: handled by reviewed-price-check" };
+  }
   const { product, previous } = await upsertProduct(brand, n, raw, now);
   const keys = [...new Set([brandKey(brand.name), brandKey(n.product.brand)].filter(Boolean))];
   const decision = decideIdentity(n, await candidatesFor(keys, cache));
@@ -719,13 +732,13 @@ async function processRaw(brand: CommerceBrand, raw: CommerceRawRecord, now: Dat
     // with a stated identity (name + SKU/GTIN/MPN/model), its price is the official price of that
     // exact product (the page IS the product). Store the offer so it can appear as a verified deal;
     // facts are never attached to a Made4Buyers product without an exact match.
-    const written = standaloneIdentity(n, brand) ? await writeOffers(product.id, brand, n, source, raw, now, { requirePrice: true }) : 0;
+    const written = standaloneIdentity(n, brand) ? await writeOffers(product.id, brand, n, source, raw, now, { requirePrice: true, replay }) : 0;
     return { url: n.canonicalUrl, result: decision.status, reason: decision.reason, entityIds, offersWritten: written };
   }
 
   const facts = factsFromPage(n.product, { source, sourceName: hostOf(n.pageUrl), sourceUrl: n.canonicalUrl, observedAt: now, matchBasis: decision.basis });
   await saveCommerceFacts(decision.entityId, facts, { confidence: confidenceOf(decision.basis), extractionMethod: n.extractionMethod, now });
-  const written = await writeOffers(product.id, brand, n, source, raw, now);
+  const written = await writeOffers(product.id, brand, n, source, raw, now, { replay });
   await refreshSummary(decision.entityId, now);
   return { url: n.canonicalUrl, result: "MATCHED", reason: decision.reason, entityIds, offersWritten: written };
 }
@@ -815,7 +828,9 @@ async function collectSucceeded(run: CommerceRun & { brand: CommerceBrand | null
       perBrandTotal.set(b.id, (perBrandTotal.get(b.id) ?? 0) + 1);
       perBrandSlug.set(b.id, b.slug);
       try {
-        const outcome = await processRaw(b, raw, now, cache);
+        // Processing stored pages again is not a new check: they keep the time they were read.
+        const replay = stored.length > 0;
+        const outcome = await processRaw(b, raw, replay && raw.fetchedAt < now ? raw.fetchedAt : now, cache, replay);
         outcomes.push(outcome);
         if (outcome.result !== "NOT_EXTRACTED" && outcome.result !== "ERROR") perBrandExtracted.set(b.id, (perBrandExtracted.get(b.id) ?? 0) + 1);
       } catch (error) {
@@ -902,7 +917,7 @@ export async function collectCommerceRuns(trigger: string, now = new Date()) {
 
 // ── Freshness ────────────────────────────────────────────────────────────────
 
-/** Offers older than PRODUCT_PRICE_MAX_AGE_HOURS (default 48) become STALE. Never deleted. */
+/** Offers older than PRODUCT_PRICE_MAX_AGE_HOURS (default 192) become STALE. Never deleted. */
 export async function markStaleOffers(now = new Date()): Promise<number> {
   const cutoff = new Date(now.getTime() - maxAgeMs("HIGH"));
   const r = await db.commerceOffer.updateMany({ where: { status: "FRESH", observedAt: { lt: cutoff } }, data: { status: "STALE" } });
@@ -1118,7 +1133,7 @@ export type DealRecheckResult = { status: "OK" | "SKIPPED"; reason?: string; bra
  * COMMERCE_OFFER_RECHECK_HOURS (20) ago — deal candidates (list price above price) first, brands
  * with the most of them first, oldest first. Same fetch → normalize → offer pipeline as the direct
  * crawl (robots.txt checked, official domain only), so a price that moved is updated, a deal that
- * ended stops being a deal, and one still on stays FRESH inside the 48 h public window. Runs several
+ * ended stops being a deal, and one still on stays FRESH inside the public price window. Runs several
  * times a day; it never touches a brand's discovery schedule.
  */
 export async function runDealPriceRecheck(trigger: string, now = new Date(), opts: { budgetMs?: number; perBrand?: number } = {}): Promise<DealRecheckResult> {
@@ -1173,7 +1188,7 @@ export async function runDealPriceRecheck(trigger: string, now = new Date(), opt
     out.offersWritten += written;
     await db.commerceRun.update({ where: { id: run.id }, data: { status: "COLLECTED", pagesProcessed: raws.length, extracted, collectedAt: now, finishedAt: new Date() } });
   }
-  // Offers the re-check did not reach before their 48 h window ended stop being shown as current.
+  // Offers the re-check did not reach before their price window ended stop being shown as current.
   const stale = await markStaleOffers(now);
   if (out.offersWritten || stale) await revalidateCommerce();
   log.info("deal price re-check", { stage: "CONTENT_FETCH", trigger, ...out, stale });

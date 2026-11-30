@@ -41,6 +41,8 @@ const nextConfig: NextConfig = {
   images: IMAGES_CONFIG,
   env: { IMAGE_OPTIMIZER: "on" },
   poweredByHeader: false,
+  // The reviewed-price Owner list is read from disk by the weekly cron job and the admin pages.
+  outputFileTracingIncludes: { "/api/**/*": ["./data/commerce/reviewed-product-urls.csv"] },
   reactStrictMode: true,
   serverExternalPackages: ["@prisma/client", "embedded-postgres"],
   experimental: {

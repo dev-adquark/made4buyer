@@ -287,7 +287,7 @@ describe("weekly deals refresh", () => {
       // alpha: a new page with a deal (deal created); a deal whose page robots.txt now disallows goes stale (expired, hidden).
       discovered.set("alpha", [pageUrl("/products/alpha-new")]);
       page("/products/alpha-new", "Alpha", 40, 60);
-      await seedOffer(brands[0].id, "/private/alpha-old", { price: 5, listPrice: 9, observedHoursAgo: 50 });
+      await seedOffer(brands[0].id, "/private/alpha-old", { price: 5, listPrice: 9, observedHoursAgo: 200 });
       // gamma: a recent deal whose page is gone (link check hides it).
       await seedOffer(brands[2].id, "/gone/gamma-recent", { price: 1, listPrice: 2, observedHoursAgo: 1 });
 

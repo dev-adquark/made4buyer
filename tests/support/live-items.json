@@ -1,0 +1,552 @@
+[
+ {
+  "slug": "6-best-panasonic-electric-shavers-for-every-budget",
+  "title": "Panasonic Electric Shavers: Six Picks Across Price Ranges",
+  "productName": "6 Best Panasonic Electric Shavers for Every Budget",
+  "brand": null,
+  "summary": "A guide to six Panasonic foil shavers from the $159 ES-CM2B to the $989 ES-L690U, with the five-blade ES-LV67 named the best buy for most people.",
+  "category": null,
+  "sub": null,
+  "kind": "BUYING"
+ },
+ {
+  "slug": "9-best-carry-on-luggage-to-upgrade-your-airport-aesthetic",
+  "title": "Nine Stylish Carry-On Luggage Picks Worth Considering",
+  "productName": "9 Best Carry-On Luggage to Upgrade Your Airport Aesthetic",
+  "brand": null,
+  "summary": "A guide to nine carry-on bags suited to Australian airline limits, from July's top-opening Capsule Pro and the ultralight Kathmandu Feather Flight to Rimowa, Monos, Bellroy and budget picks.",
+  "category": "luggage-travel",
+  "sub": "suitcases",
+  "kind": "BUYING"
+ },
+ {
+  "slug": "aer-sports-duffel-max-review",
+  "title": "Aer Sports Duffel Max Review",
+  "productName": "Sports Duffel Max",
+  "brand": "Aer",
+  "summary": "Aer's 45L Sports Duffel Max adds 10 liters and a laptop sleeve that fits 13- to 14-inch machines to the Sports Duffel formula, making it the better pick for bulky kit.",
+  "category": "luggage-travel",
+  "sub": "travel-bags",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "aer-sports-duffel-review",
+  "title": "Aer Sports Duffel Review",
+  "productName": "Sports Duffel",
+  "brand": "Aer",
+  "summary": "Aer's Sports Duffel is a tough, easy-to-carry gym and sports bag whose flexible dividers keep kit organized, though its laptop sleeve only fits 11-inch devices.",
+  "category": "luggage-travel",
+  "sub": "travel-bags",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "away-large-featherlight-backpack-review",
+  "title": "Away Large Featherlight Backpack Review",
+  "productName": "Large Featherlight Backpack",
+  "brand": "Away",
+  "summary": "Away's Large Featherlight Backpack is an 18L version of the original with a dedicated 16-inch laptop section and abundant pockets, making it a light, versatile bag for commuting and travel.",
+  "category": "luggage-travel",
+  "sub": "backpacks",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "bellroy-classic-messenger-13l-review",
+  "title": "Bellroy Classic Messenger 13L Review",
+  "productName": "Classic Messenger 13L",
+  "brand": "Bellroy",
+  "summary": "Bellroy's Classic Messenger 13L is a tidy commuter bag with a smart removable-pad strap and a zippered 14-inch laptop sleeve, let down mainly by a fiddly front pocket zipper.",
+  "category": "luggage-travel",
+  "sub": "messenger-sling",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "bellroy-classic-messenger-6l-review",
+  "title": "Bellroy Classic Messenger 6L Review",
+  "productName": "Classic Messenger 6L",
+  "brand": "Bellroy",
+  "summary": "Bellroy's Classic Messenger 6L is a well-made, comfortable compact bag, but thick padding and no quick-access phone pocket leave it feeling smaller than 6 liters.",
+  "category": "luggage-travel",
+  "sub": "messenger-sling",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "bellroy-laneway-daily-pouch-review",
+  "title": "Bellroy Laneway Daily Pouch Review",
+  "productName": "Laneway Daily Pouch",
+  "brand": "Bellroy",
+  "summary": "Bellroy's Laneway Daily Pouch is a well-made, padded mini organizer that stands up on its own, though its internal pockets feel unnecessary at this size and the price is hard to justify.",
+  "category": "luggage-travel",
+  "sub": "pouches",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "clerk-vs-auth0-2026-head-to-head-comparison",
+  "title": "Clerk vs Auth0 (2026): Head-to-Head Comparison",
+  "productName": "Clerk vs Auth0 (2026)",
+  "brand": null,
+  "summary": "Clerk and Auth0 compared on developer experience, MAU pricing and enterprise features: Clerk suits startups shipping fast, Auth0 suits compliance-heavy enterprises.",
+  "category": "developer-software",
+  "sub": null,
+  "kind": "COMPARISON"
+ },
+ {
+  "slug": "clickup-review-2026-pros-and-cons-pricing-features-and-guides",
+  "title": "ClickUp Review: Strengths, Weaknesses and Pricing",
+  "productName": "ClickUp",
+  "brand": null,
+  "summary": "ClickUp is generally easy to use, but per-Workspace pricing that is poorly disclosed, no way to export and move Workspace content, and forced app redirects are serious drawbacks.",
+  "category": "business-software",
+  "sub": "project-management",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "coway-airmega-prox-philips-900-series-review-is-this-small-air-purifier-good",
+  "title": "Philips 900 Series Compact Air Purifier Review",
+  "productName": "Philips PureProtect Mini 900",
+  "brand": "Philips",
+  "summary": "The Philips PureProtect Mini 900 Series is a compact air purifier that cleans well even at quiet fan speeds and costs little to run, making it a standout small unit.",
+  "category": "home-appliances",
+  "sub": "air-quality",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "cursor-vs-windsurf-2026-ai-editor-comparison",
+  "title": "Cursor vs Windsurf (2026): AI Editor Comparison",
+  "productName": "Cursor vs Windsurf (2026)",
+  "brand": null,
+  "summary": "Cursor and Windsurf are AI-first VS Code forks: Cursor leads on code quality and control in big codebases, while Windsurf's Cascade agent is better for hands-off task execution.",
+  "category": "developer-software",
+  "sub": "ides-editors",
+  "kind": "COMPARISON"
+ },
+ {
+  "slug": "doppler-vs-infisical-vs-1password-secrets-2026",
+  "title": "Doppler vs Infisical vs 1Password Secrets 2026",
+  "productName": "1Password Doppler vs Infisical vs 1Password Secrets 2026",
+  "brand": null,
+  "summary": "Security & Privacy",
+  "category": "security-software",
+  "sub": "password-managers",
+  "kind": "COMPARISON"
+ },
+ {
+  "slug": "expressvpn-review-is-the-price-worth-it-in-2026",
+  "title": "ExpressVPN Review: Is It Worth the Cost?",
+  "productName": "ExpressVPN",
+  "brand": null,
+  "summary": "ExpressVPN is a premium VPN that is not flawless but lives up to its reputation, with a year-plus user reporting fast, reliable, trouble-free service.",
+  "category": "security-software",
+  "sub": "vpns",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "fjallraven-high-coast-pro-foldsack-26-review",
+  "title": "Fjallraven High Coast Pro Foldsack 26 Review",
+  "productName": "High Coast Pro Foldsack 26",
+  "brand": "Fjallraven",
+  "summary": "Fjallraven's High Coast Pro Foldsack 26 is a light, comfortable 26L daypack whose front pocket detaches into a small sling, though its soft, unstructured build can look floppy.",
+  "category": "luggage-travel",
+  "sub": "backpacks",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "ghostty-vs-iterm2-2026-which-mac-terminal-wins",
+  "title": "Ghostty vs iTerm2 (2026): Choosing a Mac Terminal",
+  "productName": "Ghostty vs iTerm2",
+  "brand": null,
+  "summary": "Ghostty and iTerm2 are both free Mac terminals. Ghostty is the faster, text-configured choice for most developers, while iTerm2 stays ahead for tmux control mode and automation users.",
+  "category": "developer-software",
+  "sub": null,
+  "kind": "COMPARISON"
+ },
+ {
+  "slug": "google-pixel-11-pro-fold-i-tried-out-the-pixel-11-pro-fold-and-google-still-can-t-convince",
+  "title": "Google Pixel 11 Pro Fold Review: A Refined Foldable That Still Struggles to Win Buyers",
+  "productName": "Google Pixel 11 Pro Fold",
+  "brand": "Google",
+  "summary": "Google's Pixel 11 Pro Fold is superbly built and runs polished software, but at $1,899 its slow charging, weak GPU and middling cameras leave rivals looking like better buys.",
+  "category": "phones",
+  "sub": "android-phones",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "google-pixel-11-pro-the-pixel-11-pro-should-be-a-disappointment-but-after-3-weeks-with-the",
+  "title": "Google Pixel 11 Pro Review: A Modest Update That Proves Hard to Put Down",
+  "productName": "Google Pixel 11 Pro",
+  "brand": "Google",
+  "summary": "Google's Pixel 11 Pro and 11 Pro XL bring weak new tricks, slow charging and higher prices, yet their cameras, design, magnets and software still make them easy flagships to recommend.",
+  "category": "phones",
+  "sub": "android-phones",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "google-pixel-11-the-pixel-11-is-a-bigger-upgrade-than-i-expected-but-it-still-left-me-want",
+  "title": "Google Pixel 11 Review: A Bigger Step Up Than Expected, With Room to Grow",
+  "productName": "Google Pixel 11",
+  "brand": "Google",
+  "summary": "The $899 Google Pixel 11 brings a slimmer camera bar, a larger main sensor, 25W Qi2.2 wireless charging and doubled base storage, but its Tensor G6 chip runs hot and lags behind rivals.",
+  "category": "phones",
+  "sub": "android-phones",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "how-to-choose-laptops-what-actually-matters-before-you-buy",
+  "title": "How to Choose Laptops: What Actually Matters Before You Buy",
+  "productName": "Laptops",
+  "brand": null,
+  "summary": "Our guide on how to choose laptops covers essential features and considerations for every type of user.",
+  "category": "laptops",
+  "sub": null,
+  "kind": "ARTICLE"
+ },
+ {
+  "slug": "how-to-choose-mattress-toppers-key-factors-for-better-sleep-and-comfort",
+  "title": "How to Choose Mattress Toppers: Key Factors for Better Sleep and Comfort",
+  "productName": "Mattress toppers",
+  "brand": null,
+  "summary": "Find the right mattress topper by comparing material types, thickness, firmness, and durability. Learn which features matter most for your sleep needs.",
+  "category": "mattresses",
+  "sub": "toppers",
+  "kind": "ARTICLE"
+ },
+ {
+  "slug": "how-to-choose-memory-foam-mattresses-a-buyer-s-guide-to-comfort-and-durability",
+  "title": "How to Choose Memory Foam Mattresses: A Buyer's Guide to Comfort and Durability",
+  "productName": "Memory foam mattresses",
+  "brand": null,
+  "summary": "Discover the key factors that determine mattress quality and comfort when selecting memory foam. Learn density, firmness levels, and construction details to match your sleep needs.",
+  "category": "mattresses",
+  "sub": "foam-mattresses",
+  "kind": "ARTICLE"
+ },
+ {
+  "slug": "how-to-choose-pillows-a-practical-guide-to-sleep-position-fill-and-firmness",
+  "title": "How to Choose Pillows: A Practical Guide to Sleep Position, Fill, and Firmness",
+  "productName": "Pillows",
+  "brand": null,
+  "summary": "Match your pillow to your sleep position and body type. Learn what fill materials, loft heights, and firmness levels actually do for neck and spine alignment.",
+  "category": "mattresses",
+  "sub": "pillows",
+  "kind": "ARTICLE"
+ },
+ {
+  "slug": "how-to-choose-tablets-what-actually-matters-before-you-buy",
+  "title": "How to Choose Tablets: What Actually Matters Before You Buy",
+  "productName": "Tablets",
+  "brand": null,
+  "summary": "Discover key tablet buying considerations, ensure you make an informed choice with our comprehensive tablet purchasing guide.",
+  "category": "tablets",
+  "sub": null,
+  "kind": "ARTICLE"
+ },
+ {
+  "slug": "how-to-choose-toasters-kettles-and-microwaves-key-factors-for-your-kitchen",
+  "title": "How to Choose Toasters, Kettles & Microwaves: Key Factors for Your Kitchen",
+  "productName": "Toasters, kettles & microwaves",
+  "brand": null,
+  "summary": "Discover the essential factors\u2014power, capacity, materials, and safety features\u2014to select toasters, kettles, and microwaves that match your kitchen needs and budget.",
+  "category": "kitchen-appliances",
+  "sub": "small-appliances",
+  "kind": "ARTICLE"
+ },
+ {
+  "slug": "hydro-flask-16-oz-all-around-tumbler-review",
+  "title": "Hydro Flask 16 oz All Around Tumbler Review",
+  "productName": "16 oz All Around Tumbler",
+  "brand": "Hydro Flask",
+  "summary": "Hydro Flask's 16 oz All Around Tumbler is light, cup-holder friendly and opens one-handed, but with the lid fitted it realistically holds closer to 12 ounces.",
+  "category": "luggage-travel",
+  "sub": null,
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "i-turned-my-phone-into-a-thermal-camera-with-the-rision-magic-pro",
+  "title": "RISION Magic Pro Review: A Thermal Camera Attachment for Smartphones",
+  "productName": "RISION Magic Pro",
+  "brand": "RISION",
+  "summary": "The RISION Magic Pro is a pocketable USB-C thermal camera that turns an Android or iOS phone into an easy, capable heat-imaging tool, though its resolution limits fine detail.",
+  "category": null,
+  "sub": null,
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "i-used-the-motorola-edge-2026-all-summer-long-but-it-never-won-me-over",
+  "title": "Motorola Edge (2026) Review: Capable, but Hard to Love",
+  "productName": "Motorola Edge (2026)",
+  "brand": "Motorola",
+  "summary": "The Motorola Edge (2026) pairs an attractive, compact and rugged design with sluggish, hot-running performance, thin software support and a higher $600 price, which makes several rivals easier to recommend.",
+  "category": "phones",
+  "sub": "android-phones",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "icedrive-review-in-2026-cloud-storage-pricing-and-features",
+  "title": "Icedrive Review: Cloud Storage Plans and Features",
+  "productName": "Icedrive",
+  "brand": null,
+  "summary": "Icedrive offers a good interface and works well technically, but with no Mac sync app and very slow support it is hard to recommend for Mac users.",
+  "category": "security-software",
+  "sub": "cloud-storage",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "launchdarkly-vs-unleash-vs-growthbook-vs-posthog-2026",
+  "title": "LaunchDarkly vs Unleash vs GrowthBook vs PostHog 2026",
+  "productName": "LaunchDarkly vs Unleash vs GrowthBook vs PostHog 2026",
+  "brand": null,
+  "summary": "Developer Software",
+  "category": "developer-software",
+  "sub": null,
+  "kind": "COMPARISON"
+ },
+ {
+  "slug": "monday-com-review-2026-pros-cons-pricing-features-and-guides",
+  "title": "monday.com Review (2026): Features, Plans and Trade-offs",
+  "productName": "monday.com",
+  "brand": null,
+  "summary": "monday.com is a highly customizable, beginner-friendly project management platform; it is worth paying for at the Standard tier or above, since the free and Basic plans leave out key tools.",
+  "category": "business-software",
+  "sub": "project-management",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "neon-vs-supabase-postgres-2026-which-should-you-choose",
+  "title": "Neon vs Supabase (2026): Comparing Postgres Platforms",
+  "productName": "Neon vs Supabase Postgres",
+  "brand": null,
+  "summary": "Neon and Supabase both run on Postgres: Neon excels at branching and scale-to-zero serverless databases, while Supabase bundles auth, storage and realtime into one backend platform.",
+  "category": "developer-software",
+  "sub": "databases",
+  "kind": "COMPARISON"
+ },
+ {
+  "slug": "nordvpn-review-2026-features-security-pricing-and-more",
+  "title": "NordVPN Review: Features, Security and Pricing",
+  "productName": "NordVPN",
+  "brand": "NordVPN",
+  "summary": "NordVPN is a popular premium VPN, but one long-term subscriber is leaving over browser logins that happen outside the tunnel and a change that broke custom DNS settings.",
+  "category": "security-software",
+  "sub": "vpns",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "olight-imini-2-review",
+  "title": "Olight imini 2 Review",
+  "productName": "imini 2",
+  "brand": "Olight",
+  "summary": "The Olight imini 2 is a tiny aluminum keychain flashlight that switches on when its magnetic halves separate and charges straight from a USB-A port, making it an easy everyday carry despite modest output.",
+  "category": "luggage-travel",
+  "sub": null,
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "pcloud-review-is-the-cloud-storage-provider-any-good",
+  "title": "pCloud Review: How the Cloud Storage Service Stacks Up",
+  "productName": "pCloud",
+  "brand": null,
+  "summary": "pCloud is a cloud storage provider known for fast speeds, well-designed apps and appealing lifetime plans, though its rolling sales can make standard offers hard to reach.",
+  "category": "security-software",
+  "sub": "cloud-storage",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "peak-design-city-backpack-15l-review",
+  "title": "Peak Design City Backpack 15L Review",
+  "productName": "City Backpack 15L",
+  "brand": "Peak Design",
+  "summary": "Peak Design's City Backpack 15L is a slim, understated daypack with concealed pockets, very comfortable straps and a built-in hanging hook, held back mainly by awkward laptop access.",
+  "category": "luggage-travel",
+  "sub": "backpacks",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "peak-design-city-crescent-12l-review",
+  "title": "Peak Design City Crescent 12L Review",
+  "productName": "City Crescent 12L",
+  "brand": "Peak Design",
+  "summary": "Peak Design's City Crescent 12L scales the crescent sling into a roomy crossbody city bag with quality materials and a handy hook, though its open interior can swallow small items.",
+  "category": "luggage-travel",
+  "sub": "messenger-sling",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "peak-design-city-crescent-6l-review",
+  "title": "Peak Design City Crescent 6L Review",
+  "productName": "City Crescent 6L",
+  "brand": "Peak Design",
+  "summary": "Peak Design's City Crescent 6L is a soft, comfortable sling that swallows more gear than its slim profile implies, with a clever built-in hook for keeping it off dirty floors.",
+  "category": "luggage-travel",
+  "sub": "messenger-sling",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "samsung-galaxy-watch-9-the-galaxy-watch-9-is-a-great-watch-with-one-problem-you-ll-notice",
+  "title": "Samsung Galaxy Watch 9 Review: Excellent Overall, With One Daily Annoyance",
+  "productName": "Samsung Galaxy Watch 9",
+  "brand": "Samsung",
+  "summary": "Samsung's Galaxy Watch 9 is comfortable, bright, fast and packed with health tools, but battery life and slow charging barely improve on older models, which holds back an otherwise easy recommendation.",
+  "category": "wearables",
+  "sub": "smartwatches",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "samsung-galaxy-z-fold-8-the-galaxy-z-fold-8-is-exactly-what-i-ve-wanted-in-a-foldable-but",
+  "title": "Samsung Galaxy Z Fold 8 Review: The Foldable Many Buyers Have Been Waiting For",
+  "productName": "Samsung Galaxy Z Fold 8",
+  "brand": "Samsung",
+  "summary": "Samsung's first wide-format book foldable pairs a compact body and a media-friendly 4:3 inner display with strong battery life, held back by an IP48 rating, no telephoto lens and a $1,899 price.",
+  "category": "phones",
+  "sub": "foldable-phones",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "samsung-galaxy-z-fold-8-ultra-i-loved-using-the-galaxy-z-fold-8-ultra-but-i-wouldn-t-spend",
+  "title": "Samsung Galaxy Z Fold 8 Ultra Review: Impressive, but Hard to Justify at $2,000+",
+  "productName": "Samsung Galaxy Z Fold 8 Ultra",
+  "brand": "Samsung",
+  "summary": "Samsung's $2,099.99 Galaxy Z Fold 8 Ultra is featherlight, fast and has a superb glare-free inner screen, but weak zoom, slow charging and dated software leave strong rivals in play.",
+  "category": "phones",
+  "sub": "foldable-phones",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "selecting-the-right-coffee-or-espresso-machine-for-your-needs",
+  "title": "Selecting the Right Coffee or Espresso Machine for Your Needs",
+  "productName": "Coffee & espresso machines",
+  "brand": null,
+  "summary": "Match your brewing habits to machine capabilities. Learn what matters: brew method, grind control, space, maintenance, and temperature stability.",
+  "category": "kitchen-appliances",
+  "sub": "coffee-machines",
+  "kind": "ARTICLE"
+ },
+ {
+  "slug": "snyk-vs-dependabot-vs-renovate-vs-socket-2026",
+  "title": "Snyk vs Dependabot vs Renovate vs Socket 2026",
+  "productName": "Snyk vs Dependabot vs Renovate vs Socket 2026",
+  "brand": null,
+  "summary": "Developer Software",
+  "category": "developer-software",
+  "sub": null,
+  "kind": "COMPARISON"
+ },
+ {
+  "slug": "surfshark-vpn-review-2026-features-security-pricing-and-more",
+  "title": "Surfshark VPN Review: Features, Security and Pricing",
+  "productName": "Surfshark VPN",
+  "brand": "Surfshark",
+  "summary": "Surfshark VPN delivers useful features and generally strong performance, but its unlimited-connection and privacy claims fall short of what its marketing suggests.",
+  "category": "security-software",
+  "sub": "vpns",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "sync-com-review-free-and-secure-storage-updated-2025",
+  "title": "Sync.com Review: Free, Privacy-Focused Cloud Storage",
+  "productName": "Sync.com",
+  "brand": null,
+  "summary": "Sync.com is a security-focused cloud storage service with a free tier; users praise its privacy but want a Linux app, monthly billing and larger personal plans.",
+  "category": "security-software",
+  "sub": "cloud-storage",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "temporal-vs-inngest-vs-trigger-dev-vs-bullmq-2026",
+  "title": "Temporal vs Inngest vs Trigger.dev vs BullMQ 2026",
+  "productName": "Temporal vs Inngest vs Trigger.dev vs BullMQ 2026",
+  "brand": null,
+  "summary": "Developer Software",
+  "category": "developer-software",
+  "sub": "cloud-hosting",
+  "kind": "COMPARISON"
+ },
+ {
+  "slug": "the-70-cuktech-25-power-bank-se-is-impressively-good-but-has-one-catch",
+  "title": "CUKTECH 25 Power Bank SE Review: Strong Value at $70, With One Caveat",
+  "productName": "CUKTECH 25 Power Bank SE",
+  "brand": "CUKTECH",
+  "summary": "The $69.99 CUKTECH 25 Power Bank SE packs 25,000mAh, 100W charging and strong build quality, but total output falls to 20W when charging more than one device.",
+  "category": "accessories",
+  "sub": "chargers-power",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "tmux-vs-zellij-vs-wezterm-vs-screen-2026",
+  "title": "tmux vs Zellij vs WezTerm vs Screen (2026)",
+  "productName": "tmux vs Zellij vs WezTerm vs Screen (2026)",
+  "brand": null,
+  "summary": "Developer Software",
+  "category": "developer-software",
+  "sub": null,
+  "kind": "COMPARISON"
+ },
+ {
+  "slug": "tom-bihn-adept-roll-top-backpack-review",
+  "title": "TOM BIHN Adept Roll-Top Backpack Review",
+  "productName": "Adept Roll-Top Backpack",
+  "brand": "TOM BIHN",
+  "summary": "TOM BIHN's Adept is a 23.6 to 26.5-liter rolltop backpack with a front horseshoe zipper into the main compartment, making it a flexible daily and weekend bag if packed with care.",
+  "category": "luggage-travel",
+  "sub": "backpacks",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "ugreen-magsafe-car-mount-review",
+  "title": "Ugreen MagSafe Car Mount Review",
+  "productName": "MagSafe Car Mount",
+  "brand": "Ugreen",
+  "summary": "The Ugreen MagSafe Car Mount is flexible and grips phones firmly by magnet, but its suction base repeatedly lets go, especially in heat, which undermines trust while driving.",
+  "category": "automotive-tech",
+  "sub": "car-accessories",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "vercel-vs-cloudflare-pages-2026-speed-pricing-dx",
+  "title": "Vercel vs Cloudflare Pages (2026): Speed, Pricing, DX",
+  "productName": "Vercel vs Cloudflare Pages (2026)",
+  "brand": null,
+  "summary": "Vercel and Cloudflare Pages compared for 2026: Vercel offers the best Next.js experience, while Cloudflare Pages wins on bandwidth pricing and global edge reach.",
+  "category": "developer-software",
+  "sub": "cloud-hosting",
+  "kind": "COMPARISON"
+ },
+ {
+  "slug": "westbreeze-packing-cubes-review",
+  "title": "Westbreeze Packing Cubes Review",
+  "productName": "Packing Cubes",
+  "brand": "Westbreeze",
+  "summary": "The Westbreeze Packing Cubes form a hanging system you can live out of without unpacking; they hold plenty but are bulky in a bag and in a closet.",
+  "category": "luggage-travel",
+  "sub": "travel-accessories",
+  "kind": "REVIEW"
+ },
+ {
+  "slug": "what-to-know-before-buying-treadmills-and-walking-pads",
+  "title": "What to Know Before Buying Treadmills & Walking Pads",
+  "productName": "Treadmills & walking pads",
+  "brand": null,
+  "summary": "Evaluate treadmills and walking pads by space, motor power, deck cushioning, and noise level. Make an informed purchase based on your fitness goals and home setup.",
+  "category": "fitness-equipment",
+  "sub": "treadmills",
+  "kind": "ARTICLE"
+ },
+ {
+  "slug": "what-to-know-before-buying-winix-5510",
+  "title": "What to Know Before Buying Winix 5510",
+  "productName": "Winix 5510",
+  "brand": null,
+  "summary": "Evaluate filter lifespan, noise levels, coverage area, and maintenance needs before purchasing a Winix 5510 air purifier for your space.",
+  "category": "home-appliances",
+  "sub": "air-quality",
+  "kind": "ARTICLE"
+ },
+ {
+  "slug": "zoho-projects-review-2026-features-pricing-ease-of-use-and-more",
+  "title": "Zoho Projects Review (2026): Features, Plans and Usability",
+  "productName": "Zoho Projects",
+  "brand": null,
+  "summary": "Zoho Projects is a low-cost project management platform with Gantt charts, automation and solid security; it suits small teams best, though its free tier is very limited.",
+  "category": "business-software",
+  "sub": "project-management",
+  "kind": "REVIEW"
+ }
+]

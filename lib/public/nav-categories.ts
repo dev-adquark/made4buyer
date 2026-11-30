@@ -6,7 +6,7 @@ import { categoryCounts } from "@/lib/public/queries";
 /**
  * Global navigation (header mega-menu, mobile menu, footer, command palette) lists only categories
  * that have PUBLISHED content. "Empty" uses the same definition as the category page's noindex rule
- * (`categoryCounts()`: published reviews of any kind with that category). Empty categories keep
+ * (`categoryCounts()`: published articles of any kind with that category). Empty categories keep
  * their /category/<slug> route (noindex) for direct visits; they reappear in navigation by
  * themselves once content is published, within the cache window below.
  */

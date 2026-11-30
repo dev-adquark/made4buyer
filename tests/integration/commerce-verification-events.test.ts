@@ -184,7 +184,7 @@ async function seedDeals(now: number) {
     standalone: await o(standalone.id, { destinationUrl: "https://www.acme-audio.com/products/three", price: 150, listPrice: 200 }),
     unverified: await o(unconfirmed.id, { seller: "Best Buy", sellerType: "RETAILER", destinationUrl: "https://www.bestbuy.com/site/acme-two/2.p", price: 50, listPrice: 70 }),
     broken: await o(official.id, { destinationUrl: "https://www.acme-audio.com/products/one-b", linkStatus: "BROKEN" }),
-    stale: await o(official.id, { destinationUrl: "https://www.acme-audio.com/products/one-c", observedAt: ago(72 * HOUR) }),
+    stale: await o(official.id, { destinationUrl: "https://www.acme-audio.com/products/one-c", observedAt: ago(216 * HOUR) }),
     invalid: await o(official.id, { destinationUrl: "https://www.acme-audio.com/en-gb/products/one", currency: "GBP" }),
     noList: await o(official.id, { destinationUrl: "https://www.acme-audio.com/products/one-d", listPrice: null }),
   };
@@ -223,9 +223,9 @@ describe("classifyOfferStatuses (persisted deal status)", () => {
     expect(await db.auditLog.count({ where: { action: "DEAL_ACTIVATED" } })).toBe(3);
     const stale = await db.commerceOffer.findUniqueOrThrow({ where: { id: s.stale.id } });
     expect(stale.dealStatusAt?.getTime()).toBe(now);
-    expect(stale.dealStatusReasons).toEqual([expect.objectContaining({ code: "STALE", message: expect.stringMatching(/observed 72 h ago/) })]);
+    expect(stale.dealStatusReasons).toEqual([expect.objectContaining({ code: "STALE", message: expect.stringMatching(/observed 216 h ago/) })]);
 
-    // Re-run an hour later: the stale offer's message changes ("73 h ago") but not its status or codes → no write, no event.
+    // Re-run an hour later: the stale offer's message changes ("217 h ago") but not its status or codes → no write, no event.
     const r2 = await classifyOfferStatuses({ now: now + HOUR });
     expect(r2).toMatchObject({ checked: 9, changed: 0 });
     expect(await db.commerceVerificationEvent.count({ where: { kind: "DEAL_STATUS" } })).toBe(9);

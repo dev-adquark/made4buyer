@@ -14,6 +14,11 @@ import { runLinkValidation } from "@/lib/commerce/link-check";
 import { runOfficialVerify } from "@/lib/commerce/official";
 import { runClassifyDeals } from "@/lib/commerce/classify";
 import { runBrandLogos } from "@/lib/commerce/brand-logos";
+import { runMatchReviewedProducts } from "@/lib/commerce/match-reviewed";
+import { runReviewedPriceCheck } from "@/lib/commerce/reviewed-price/check";
+import { publishReviewedPrices } from "@/lib/commerce/reviewed-price/publish";
+import { log } from "@/lib/log";
+import { runWeeklyOwnerList } from "@/lib/commerce/reviewed-price/owner-list";
 import { runContentRewrite } from "@/lib/pipeline/rewrite";
 import { pruneVerificationEvents } from "@/lib/commerce/verification-events";
 import { continueWeeklyRefresh, runWeeklyRefresh } from "@/lib/commerce/weekly-refresh";
@@ -60,6 +65,15 @@ async function runIndexInspection(trigger: string) {
     }
   }
   return { status: "OK", inspected, errors, trigger };
+}
+
+/** The repository's Owner list first (database only; admin removals and edits win), then the free price check. A list that cannot be applied never stops the check. */
+async function runOwnerListThenCheck(trigger: string) {
+  const ownerList = await runWeeklyOwnerList().catch((error: unknown) => {
+    log.error("weekly owner list failed", { stage: "COMMERCE", trigger, error: String(error).slice(0, 300) });
+    return { error: String(error).slice(0, 200) };
+  });
+  return { ...(await runReviewedPriceCheck(trigger, { publish: publishReviewedPrices })), ownerList };
 }
 
 export const JOBS = {
@@ -141,12 +155,24 @@ export const JOBS = {
   // normalize/match/offer pipeline Apify-sourced pages use. Independent of commerce-discover/collect.
   "commerce-direct-crawl": { lockTtlMs: 20 * 60_000, run: (trigger: string) => runCommerceDirectCrawl(trigger), locked: true },
   // Free deal price re-check (lib/commerce/pipeline.ts runDealPriceRecheck): several times a day,
-  // re-reads every deal's price from the brand's own page so live deals stay inside the 48 h window.
+  // re-reads every deal's price from the brand's own page so live deals stay inside the public price window.
   "deal-price-recheck": { lockTtlMs: 6 * 60_000, run: (trigger: string) => runDealPriceRecheck(trigger), locked: true },
   // One Apify call for every due brand at once (lib/commerce/pipeline.ts startMultiBrandRun), instead
   // of one call per brand. Admin-triggered only (no cron entry yet): run it from Admin → Commerce
   // once you've verified it against a few brands.
   "commerce-multibrand-crawl": { lockTtlMs: 20 * 60_000, run: (trigger: string) => runMultiBrandCrawl(trigger), locked: true },
+  // Stored commerce products → reviewed products (lib/commerce/match-reviewed.ts): database only, not
+  // scheduled. The first job only reports; the second writes, and only when a person runs it.
+  "commerce-match-reviewed": { lockTtlMs: 10 * 60_000, run: (trigger: string) => runMatchReviewedProducts(trigger), locked: true },
+  "commerce-match-reviewed-apply": {
+    lockTtlMs: 10 * 60_000,
+    run: (trigger: string) => (trigger.startsWith("admin:") ? runMatchReviewedProducts(trigger, { apply: true }) : Promise.resolve({ status: "SKIPPED", reason: "applying matches is admin-only: Admin → Jobs → Run now" })),
+    locked: true,
+  },
+  // Admin-confirmed official pages of reviewed products (lib/commerce/reviewed-price): free direct
+  // fetches only, once a week in the weekly-content cron group. The dry run only reports.
+  "reviewed-price-check": { lockTtlMs: 6 * 60_000, run: (trigger: string) => runOwnerListThenCheck(trigger), locked: true },
+  "reviewed-price-check-dry": { lockTtlMs: 6 * 60_000, run: (trigger: string) => runReviewedPriceCheck(trigger, { dryRun: true }), locked: true },
   // Commerce verification: offer destination checks (robots.txt respected, ≤ COMMERCE_LINK_CHECKS_PER_RUN) and official-source status.
   "commerce-validate-links": { lockTtlMs: 10 * 60_000, run: (trigger: string) => runLinkValidation(trigger), locked: true },
   "commerce-official-verify": { lockTtlMs: 10 * 60_000, run: (trigger: string) => runOfficialVerify(trigger), locked: true },
@@ -187,11 +213,17 @@ export const JOB_SWITCHES: Partial<Record<string, SwitchKey[]>> = {
   "commerce-multibrand-crawl": ["commerce_engine"],
   "affiliate-links": ["commerce_engine"],
   "commerce-validate-links": ["commerce_engine"],
+  "commerce-match-reviewed": ["commerce_engine"],
+  "commerce-match-reviewed-apply": ["commerce_engine"],
   "commerce-official-verify": ["commerce_engine"],
+  "reviewed-price-check": ["commerce_engine"],
+  "reviewed-price-check-dry": ["commerce_engine"],
   "commerce-classify-deals": ["commerce_engine"],
   "deals-weekly-refresh": ["commerce_engine"],
   "brand-logos": ["commerce_engine"],
   "content-rewrite": ["content_rewrite"],
+  // Opt-in (default off): a deploy alone never re-files stored content.
+  "reclassify-content": ["scheduled_reclassify"],
 };
 
 const DID_NOT_RUN = new Set(["PAUSED", "BLOCKED_BY_ENVIRONMENT", "NOT_AVAILABLE_IN_ENVIRONMENT", "NOT_CONFIGURED", "DISABLED", "SKIPPED", "FAILED", "AUTH_FAILED", "NOT_DUE", "BLOCKED", "RETRYING", "REJECTED", "BUDGET_EXHAUSTED"]);

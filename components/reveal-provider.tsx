@@ -34,7 +34,11 @@ export default function RevealProvider() {
       io.observe(el);
     }
     document.documentElement.classList.add("reveal-ready");
-    return () => io.disconnect();
+    return () => {
+      io.disconnect();
+      // Nothing stays hidden once it is no longer observed.
+      for (const el of below) if (!el.classList.contains("in")) el.classList.remove("rv-pending");
+    };
   }, [pathname]);
   return null;
 }

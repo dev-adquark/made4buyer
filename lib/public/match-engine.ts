@@ -1,8 +1,11 @@
+import { asShown, kindsWhere } from "./content-kind";
+import { categoryIs } from "./filed";
 import { db } from "@/lib/db";
+import { shownIntentTags, shownPlatformTags } from "@/lib/taxonomy/definitions";
 import { freshOffersForReviews, type PublicOffer } from "@/lib/public/offers";
 import { cardSelect, LATEST_FIRST, type ReviewCard } from "@/lib/public/queries";
 import type { MatchPicks } from "@/lib/public/listing-routes";
-import { MATCH_TAG, priceTier, TAG_STEPS, TIER_ORDER, USAGE_INTENTS, type TagStep } from "./match";
+import { MATCH_TAG, priceTier, TAG_STEPS, TIER_ORDER, type TagStep } from "./match";
 
 /**
  * Find my match: the matching engine. It ranks the published product reviews of the chosen
@@ -84,17 +87,17 @@ export async function findMatches(categorySlug: string, picks: MatchPicks, opts:
 
   const [reviews, related] = await Promise.all([
     db.normalizedReview.findMany({
-      where: { status: "PUBLISHED", categorySlug, kind: "REVIEW" },
+      where: { status: "PUBLISHED", ...categoryIs(categorySlug), AND: [await kindsWhere(["REVIEW"])] },
       orderBy: LATEST_FIRST,
       take: 300,
       select: {
         ...cardSelect,
         contentRewritten: true,
-        entities: { select: { source: true, rating: true, ratingScale: true } },
-        assignments: { where: { active: true, tagType: { in: ["INTENT", "PLATFORM", "PRICE_TIER"] } }, select: { tagType: true, confidence: true, categoryTag: { select: { slug: true, name: true } } } },
+        entities: { select: { source: true, rating: true, ratingScale: true, platform: true, confidences: true, overrides: true } },
+        assignments: { where: { active: true, tagType: { in: ["INTENT", "PLATFORM", "PRICE_TIER"] } }, select: { tagType: true, confidence: true, isOverride: true, source: true, reviewState: true, categoryTag: { select: { slug: true, name: true } } } },
       },
     }),
-    db.normalizedReview.findMany({ where: { status: "PUBLISHED", categorySlug, kind: { not: "REVIEW" } }, orderBy: LATEST_FIRST, take: 3, select: cardSelect }),
+    kindsWhere(["COMPARISON", "BUYING_GUIDE", "AI_GUIDE"]).then(async (other) => (await db.normalizedReview.findMany({ where: { status: "PUBLISHED", ...categoryIs(categorySlug), AND: [other] }, orderBy: LATEST_FIRST, take: 3, select: cardSelect })).map(asShown)),
   ]);
   const offers = await freshOffersForReviews(reviews.map((r) => r.id), now);
 
@@ -105,7 +108,9 @@ export async function findMatches(categorySlug: string, picks: MatchPicks, opts:
     let weightSum = 0;
     for (const k of validAnswered) {
       const pick = pickOf(k)!;
-      const tags = r.assignments.filter((a) => a.tagType === MATCH_TAG[k]).map((a) => ({ slug: a.categoryTag.slug, name: a.categoryTag.name, confidence: a.confidence })).filter((t) => k !== "intent" || USAGE_INTENTS.has(t.slug));
+      const own = r.assignments.filter((a) => a.tagType === MATCH_TAG[k]);
+      const shown = k === "platform" ? shownPlatformTags(categorySlug, own, { title: r.canonicalTitle, productName: r.productName, entities: r.entities }) : k === "intent" ? shownIntentTags(categorySlug, own, { title: r.canonicalTitle, productName: r.productName, summary: r.summary }) : own;
+      const tags = shown.map((a) => ({ slug: a.categoryTag.slug, name: a.categoryTag.name, confidence: a.confidence }));
       const a = assess(k, pick, tags, { categorySlug, offer });
       reasons.push({ step: k, answer: pick.name, fit: a.fit, detail: a.detail });
       fitSum += WEIGHT[k] * a.value;

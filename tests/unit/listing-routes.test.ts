@@ -86,7 +86,7 @@ describe("listing state parsing mirrors the previous searchParams handling", () 
     expect(parseGuidesQuery({ page: "-4" })).toEqual({ page: 1, noindex: true });
     expect(parseMatchQuery({ category: "bogus", intent: "work" }, isCategory)).toEqual({ unknown: true });
     expect(parseMatchQuery({ category: "laptops", tier: "BAD" }, isCategory)).toEqual({ category: "laptops" });
-    expect(parseCompareIds({ ids: "abcdefghij1, abcdefghij1 ,x,abcdefghij2,abcdefghij3,abcdefghij4" })).toEqual(["abcdefghij1", "abcdefghij2", "abcdefghij3"]);
+    expect(parseCompareIds({ ids: "abcdefghij1, abcdefghij1 ,x,abcdefghij2,abcdefghij3,abcdefghij4" })).toEqual(["abcdefghij1", "abcdefghij2", "abcdefghij3", "abcdefghij4"]);
     expect(searchQueryText({ q: `  ${"y".repeat(150)}` })).toHaveLength(100);
     expect(rawParam(new URLSearchParams("a=1&a=2"), "a")).toBe("1,2");
     expect(rawParam({ a: ["1", "2"] }, "a")).toBe("1,2");

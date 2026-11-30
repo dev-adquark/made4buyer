@@ -10,7 +10,7 @@ wipes or replaces production data.
 | Variable | Notes |
 |---|---|
 | `APIFY_API_TOKEN` | Reviews now come from sources in Admin → Sources, crawled by Apify (see [REVIEW_SOURCES.md](REVIEW_SOURCES.md)). The legacy `CONTENT_API_*` feed is optional. |
-| `PRODUCT_PRICE_MAX_AGE_HOURS`, `AFFILIATE_PROVIDER` | Optional. Prices older than 48 h (default) are never shown. `AFFILIATE_PROVIDER=none` (the only implemented value) keeps every retailer link plain. |
+| `PRODUCT_PRICE_MAX_AGE_HOURS`, `AFFILIATE_PROVIDER` | Optional. Prices older than 192 h (8 days, the default) are never shown. `AFFILIATE_PROVIDER=none` (the only implemented value) keeps every retailer link plain. |
 | `GSC_SITE_URL`, `GSC_SERVICE_ACCOUNT_JSON` | Add the service account's `client_email` as a user on the Search Console property first. |
 | `PEXELS_API_KEY`, `CRON_SECRET`, `DATABASE_URL`, `DIRECT_URL` | Already set. |
 

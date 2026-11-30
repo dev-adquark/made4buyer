@@ -9,6 +9,8 @@ import { usePresence } from "./presence";
 import { useClientReady, useFocusTrap, type NavCategory } from "./site-nav";
 import type { SearchGroups } from "@/lib/public/queries";
 import { themeStyle } from "@/lib/taxonomy/themes";
+import SafeImg from "./safe-img";
+import { thumbSrc } from "@/lib/images/public-image-rule";
 
 type Item = { key: string; href: string; title: string; sub?: string; image?: string; swatch?: string | null; badge?: string };
 type Group = { id: string; label: string; items: Item[] };
@@ -38,15 +40,15 @@ const categoryOf = (href: string) => href.match(/^\/category\/([^/?#]+)/)?.[1] ?
 
 /** `shown`: category slugs listed in navigation (those with published content); other category suggestions are dropped. */
 function toGroups(g: SearchGroups, shown: ReadonlySet<string>, categoryName: (slug: string | null | undefined) => string | undefined): Group[] {
-  const review = (s: SearchGroups["reviews"][number], badge?: string): Item => ({ key: `r:${s.slug}:${badge ?? ""}`, href: `/review/${s.slug}${badge === "Current price" ? "#deal" : ""}`, title: s.productName, sub: [categoryName(s.categorySlug), s.brand].filter(Boolean).join(", "), image: s.image, swatch: s.categorySlug, badge });
+  const review = (s: SearchGroups["reviews"][number], badge?: string): Item => ({ key: `r:${s.slug}:${badge ?? ""}`, href: `/review/${s.slug}${badge === "Current price" ? "#deal" : ""}`, title: s.productName, sub: [categoryName(s.categorySlug), s.brand].filter(Boolean).join(", "), image: thumbSrc(s.image), swatch: s.categorySlug, badge });
   return [
     { id: "reviews", label: "Reviews", items: g.reviews.map((s) => review(s)) },
     { id: "comparisons", label: "Comparisons", items: (g.comparisons ?? []).map((s) => ({ ...review(s), key: `cmp:${s.slug}`, title: s.title, badge: "Comparison" })) },
-    { id: "products", label: "Products", items: (g.products ?? []).map((p) => ({ key: `p:${p.href}`, href: p.href, title: p.name, sub: p.count === 1 ? "1 article" : `${p.count} articles` })) },
-    { id: "guides", label: "Buying guides", items: g.guides.map((s) => ({ ...review(s), key: `g:${s.slug}`, title: s.title, badge: s.kind === "AI_GUIDE" ? "AI guide" : "Source guide" })) },
+    { id: "products", label: "Products", items: (g.products ?? []).map((p) => ({ key: `p:${p.href}`, href: p.href, title: p.name, sub: p.count === 1 ? "1 item" : `${p.count} items` })) },
+    { id: "guides", label: "Articles", items: g.guides.map((s) => ({ ...review(s), key: `g:${s.slug}`, title: s.title, badge: "Article" })) },
     { id: "deals", label: "Current prices", items: g.deals.map((s) => review(s, "Current price")) },
     { id: "categories", label: "Categories", items: g.categories.filter((c) => shown.has(categoryOf(c.href) ?? "")).map((c) => ({ key: `c:${c.href}`, href: c.href, title: c.name, sub: c.parent ? `in ${c.parent}` : "Category", swatch: c.slug })) },
-    { id: "brands", label: "Brands", items: g.brands.map((b) => ({ key: `b:${b.name}`, href: b.href, title: b.name, sub: b.count === 1 ? "1 result" : `${b.count} results` })) },
+    { id: "brands", label: "Brands", items: g.brands.map((b) => ({ key: `b:${b.name}`, href: b.href, title: b.name, sub: b.count === 1 ? "1 item" : `${b.count} items` })) },
   ].filter((x) => x.items.length > 0);
 }
 
@@ -179,7 +181,7 @@ export default function CommandPalette({ categories }: { categories: NavCategory
                 aria-activedescendant={flat[active] ? `${listId}-${active}` : undefined}
                 autoComplete="off"
                 maxLength={100}
-                placeholder="Search products, brands, guides and prices"
+                placeholder="Search products, brands, articles and prices"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 onKeyDown={onKeyDown}
@@ -210,7 +212,7 @@ export default function CommandPalette({ categories }: { categories: NavCategory
                             }}
                           >
                             {it.image ? (
-                              <img src={it.image} alt="" width={48} height={36} loading="lazy" />
+                              <SafeImg src={it.image} fallback="/placeholders/general.svg" responsive={false} alt="" width={48} height={36} loading="lazy" />
                             ) : (
                               <span className="swatch" aria-hidden="true">
                                 {it.swatch ? <CategoryIcon slug={it.swatch} size={16} /> : g.id === "recent" ? "↺" : it.title.slice(0, 1)}
@@ -220,7 +222,7 @@ export default function CommandPalette({ categories }: { categories: NavCategory
                               <span className="t">{it.title}</span>
                               {it.sub && <span className="s">{it.sub}</span>}
                             </span>
-                            {it.badge && <span className={`pill ${it.badge === "AI guide" ? "ai" : "verified"}`}>{it.badge}</span>}
+                            {it.badge && <span className={`pill ${it.badge === "Article" ? "ai" : "verified"}`}>{it.badge}</span>}
                           </a>
                         </li>
                       );
@@ -270,7 +272,7 @@ export default function CommandPalette({ categories }: { categories: NavCategory
           <circle cx="11" cy="11" r="7" />
           <path d="M20 20l-3.5-3.5" />
         </svg>
-        <span className="label">Search products and guides</span>
+        <span className="label">Search products and articles</span>
         <kbd aria-hidden="true">⌘K</kbd>
       </button>
       {ready && dialog && createPortal(dialog, document.body)}

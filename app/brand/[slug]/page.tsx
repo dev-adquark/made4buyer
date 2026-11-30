@@ -7,6 +7,8 @@ import { displayText } from "@/lib/public/display";
 import { ReviewGrid } from "@/components/review-card";
 import { brandLogoMap, lookupLogo } from "@/lib/commerce/brand-logo-public";
 import { config } from "@/lib/config";
+import { asShown } from "@/lib/public/content-kind";
+import { breakdown, tally } from "@/lib/public/counts";
 import { db } from "@/lib/db";
 import { brandPageEligible, cardSelect, LATEST_FIRST } from "@/lib/public/queries";
 
@@ -25,16 +27,19 @@ async function load(slug: string) {
   if (!/^[a-z0-9-]{1,60}$/.test(slug)) return null;
   const { eligible } = await brandPageEligible(slug);
   if (!eligible) return null;
-  const reviews = await db.normalizedReview.findMany({ where: { status: "PUBLISHED", brandSlug: slug }, orderBy: LATEST_FIRST, take: 60, select: cardSelect });
+  const reviews = (await db.normalizedReview.findMany({ where: { status: "PUBLISHED", brandSlug: slug }, orderBy: LATEST_FIRST, take: 500, select: cardSelect })).map(asShown);
   // The brand's stored name; the slug is only a last resort (never "null" or an empty name).
-  return { brand: reviews.map((r) => displayText(r.brand)).find(Boolean) ?? slug, reviews };
+  const counts = tally(reviews);
+  // Titled "reviews" only when everything listed is one.
+  const brand = reviews.map((r) => displayText(r.brand)).find(Boolean) ?? slug;
+  return { brand, reviews, counts, title: counts.reviews === counts.total ? `${brand} reviews` : counts.reviews ? `${brand} reviews and more` : `${brand} articles and comparisons` };
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const data = await load(slug);
   if (!data) return { title: "Brand not found", robots: { index: false } };
-  return { title: `${data.brand} reviews`, description: `All published ${data.brand} reviews on Made4Buyers.`, alternates: { canonical: `/brand/${slug}` } };
+  return { title: data.title, description: `Everything published about ${data.brand} products on Made4Buyers: ${breakdown(data.counts)}.`, alternates: { canonical: `/brand/${slug}` } };
 }
 
 export default async function BrandPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -52,9 +57,9 @@ export default async function BrandPage({ params }: { params: Promise<{ slug: st
           <Breadcrumbs items={crumbs} />
           <h1>
             {logo && <LogoChip logo={logo} name={data.brand} height={32} />}
-            {data.brand} reviews
+            {data.title}
           </h1>
-          <p className="lede">{data.reviews.length === 1 ? "1 published review" : `${data.reviews.length} published reviews and guides`} of {data.brand} products.</p>
+          <p className="lede">{`${breakdown(data.counts)} published about ${data.brand} products.`}</p>
         </div>
       </section>
       <section className="section">

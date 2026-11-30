@@ -1,3 +1,4 @@
+import { isListicleTitle } from "./content-kind";
 import type { Prisma } from "@prisma/client";
 import { unstable_cache } from "next/cache";
 import { classifyOffers, computeSaving, onOfficialDomain, validUntilMs, type DealCandidate, type DealProductInput, type OfferDealVerdict, type OfficialReference } from "@/lib/commerce/deal-status";
@@ -5,11 +6,10 @@ import { HIDDEN_LINK_STATUSES } from "@/lib/commerce/link-check";
 import { db } from "@/lib/db";
 import { categoryCardImage, type DealCardImage } from "@/lib/images/deal-card-image";
 import { loadDealCardImages } from "@/lib/images/deal-card-images";
-import { REPRESENTATIVE_CAPTION } from "@/lib/images/provenance";
 import { log } from "@/lib/log";
+import { misfiled } from "@/lib/taxonomy/definitions";
 import { registrableDomain } from "@/lib/net/ip";
 import { validateOutboundUrl } from "@/lib/net/safe-fetch";
-import { allCategoryPhotos, categoryPhotoSrc } from "./category-images";
 import { displayPrice, displayText, displayUrl } from "./display";
 import { freshOfferWhere, offerDomain, offerLinkKey, offerUrl, priceMaxAgeMs } from "./offers";
 
@@ -18,7 +18,7 @@ import { freshOfferWhere, offerDomain, offerLinkKey, offerUrl, priceMaxAgeMs } f
  * a deal is decided by ONE place, lib/commerce/deal-status.ts (offerDealStatus / classifyOffers); this module loads the rows, asks it, and shapes the ACTIVE ones for display.
  *
  * A PRICE DROP is an ACTIVE offer: an official-domain page (or a known retailer's page for a product
- * confirmed on the official site), USD, observed within PRODUCT_PRICE_MAX_AGE_HOURS (48 h), link not
+ * confirmed on the official site), USD, observed within PRODUCT_PRICE_MAX_AGE_HOURS, link not
  * BROKEN / OFF_SITE / UNREACHABLE, purchasable (not out of stock / sold out / discontinued), its
  * stated promotion end (if any) not passed, nothing on the official site contradicting it, and the
  * page stating BOTH the price and a higher list/regular price. The saving is computed only from
@@ -216,7 +216,7 @@ export function toPriceDrops(items: ClassifiedOffer[], reviews: Map<string, { sl
       productName,
       brandName,
       brandSlug: brand?.slug ?? null,
-      categories: brand?.categories ?? [],
+      categories: (brand?.categories ?? []).filter((c) => !misfiled(c, productName, brandName)),
       seller,
       official,
       label: official ? `Official ${brandName} store price` : seller,
@@ -255,7 +255,8 @@ async function reviewsFor(entityIds: string[]): Promise<Map<string, { slug: stri
     select: { productEntityId: true, review: { select: { slug: true, canonicalTitle: true } } },
   });
   const out = new Map<string, { slug: string; title: string }>();
-  for (const l of links) if (!out.has(l.productEntityId)) out.set(l.productEntityId, { slug: l.review.slug, title: l.review.canonicalTitle });
+  // A round-up is an article (lib/public/content-kind.ts), never the product's review.
+  for (const l of links) if (!isListicleTitle(l.review.canonicalTitle) && !out.has(l.productEntityId)) out.set(l.productEntityId, { slug: l.review.slug, title: l.review.canonicalTitle });
   return out;
 }
 
@@ -268,7 +269,7 @@ export async function loadPriceDrops(now = Date.now()): Promise<PriceDrop[]> {
   const items = await loadClassifiedOffers({ where: dropCandidateWhere(now), take: 2000, now });
   const active = items.filter((x) => x.verdict.status === "ACTIVE");
   const [reviews, images] = await Promise.all([reviewsFor([...new Set(active.map((x) => x.product.productEntityId).filter((x): x is string => Boolean(x)))]), cardImagesFor(active)]);
-  return withCategoryPhotos(toPriceDrops(active, reviews, images));
+  return toPriceDrops(active, reviews, images);
 }
 
 /** Card images for the offers' products (stored data only; on any error every card keeps its category image). */
@@ -307,7 +308,7 @@ export function toCurrentPrices(items: ClassifiedOffer[], reviews: Map<string, {
       productName,
       brandName,
       brandSlug: brand?.slug ?? null,
-      categories: brand?.categories ?? [],
+      categories: (brand?.categories ?? []).filter((c) => !misfiled(c, productName, brandName)),
       seller,
       official,
       label: official ? `Official ${brandName} store price` : seller,
@@ -340,10 +341,10 @@ export async function loadCurrentPrices(now = Date.now()): Promise<CurrentPrice[
   const shownIds = new Set(prices.map((p) => p.id));
   const images = await cardImagesFor(shown.filter((x) => shownIds.has(x.offer.id)));
   const productOf = new Map(shown.map((x) => [x.offer.id, x.offer.productId]));
-  return withCategoryPhotos(prices.map((p) => ({ ...p, image: images.get(productOf.get(p.id) ?? "") ?? p.image })));
+  return prices.map((p) => ({ ...p, image: images.get(productOf.get(p.id) ?? "") ?? p.image }));
 }
 
-const cachedCurrentPrices = unstable_cache(() => loadCurrentPrices(), ["current-prices-v2"], { revalidate: DEALS_REVALIDATE_SECONDS, tags: [DEALS_TAG] });
+const cachedCurrentPrices = unstable_cache(() => loadCurrentPrices(), ["current-prices-v6"], { revalidate: DEALS_REVALIDATE_SECONDS, tags: [DEALS_TAG] });
 
 /** Cached "Recently verified" prices for /deals (same tag and lifetime as the deals; the price window re-applied on read). */
 export async function recentlyVerifiedPrices(now = Date.now()): Promise<CurrentPrice[]> {
@@ -365,7 +366,7 @@ export async function loadOfficialDeals(now = Date.now()): Promise<OfficialDeals
   return { drops, checkedAt: times.length ? new Date(Math.max(...times)).toISOString() : null };
 }
 
-const cachedDeals = unstable_cache(() => loadOfficialDeals(), ["official-deals-v5"], { revalidate: DEALS_REVALIDATE_SECONDS, tags: [DEALS_TAG] });
+const cachedDeals = unstable_cache(() => loadOfficialDeals(), ["official-deals-v9"], { revalidate: DEALS_REVALIDATE_SECONDS, tags: [DEALS_TAG] });
 
 /**
  * Cached for pages (data cache, tag "deals", 30 minutes). The cache stores JSON, so time-based rules
@@ -385,23 +386,4 @@ export async function officialDeals(now = Date.now()): Promise<OfficialDeals> {
     ...deals,
     drops: deals.drops.filter((d) => now - Date.parse(d.observedAt) <= maxAge && (!d.validUntil || validUntilMs(d.validUntil) >= now)),
   };
-}
-
-/**
- * Last resort of the card-image chain: the category's licensed Pexels photo (cached daily; no extra
- * requests per card), noted "Representative photo" with its credit — instead of the category
- * placeholder graphic. Every other card gets it as its browser-side alternate (if its photo stops
- * loading). Cards keep the placeholder only when no category photo is available.
- */
-export async function withCategoryPhotos<T extends { image: DealCardImage; categories?: string[] }>(rows: T[]): Promise<T[]> {
-  if (!rows.length) return rows;
-  const photos = await allCategoryPhotos();
-  return rows.map((r) => {
-    const photo = r.categories?.[0] ? photos[r.categories[0]] : null;
-    if (!photo) return r;
-    const src = categoryPhotoSrc(photo);
-    if (r.image.kind !== "category") return src === r.image.src ? r : { ...r, image: { ...r.image, alternates: [src] } };
-    const landscape = Boolean(photo.landscape);
-    return { ...r, image: { ...r.image, src, alt: photo.alt, source: "pexels-category", caption: REPRESENTATIVE_CAPTION, attribution: `Photo: ${photo.photographer} / Pexels`, attributionUrl: photo.pexelsUrl, sourceUrl: photo.pexelsUrl, width: landscape ? 1200 : 800, height: landscape ? 627 : 1200 } };
-  });
 }

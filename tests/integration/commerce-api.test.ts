@@ -76,7 +76,7 @@ async function seedDeals() {
     db.commerceOffer.create({ data: { productId: product.id, seller: "Framework", sellerType: "MANUFACTURER", destinationUrl: "https://frame.work/products/laptop12", price: 999, currency: "USD", availability: "InStock", observedAt: new Date(Date.now() - HOUR), linkStatus: "OK", ...over } });
   const active = await offer({ price: 799, listPrice: 999, sourceRawId: "raw-internal-1", affiliateProvider: "internal-provider" });
   const noList = await offer({ destinationUrl: "https://frame.work/products/laptop12-b", price: 1099 });
-  const stale = await offer({ destinationUrl: "https://frame.work/products/laptop12-c", price: 699, listPrice: 999, observedAt: new Date(Date.now() - 72 * HOUR) });
+  const stale = await offer({ destinationUrl: "https://frame.work/products/laptop12-c", price: 699, listPrice: 999, observedAt: new Date(Date.now() - 216 * HOUR) });
   const broken = await offer({ destinationUrl: "https://frame.work/products/laptop12-d", price: 749, listPrice: 999, linkStatus: "BROKEN" });
   return { brand, product, active, noList, stale, broken };
 }

@@ -1,3 +1,4 @@
+import { filed } from "@/lib/taxonomy/definitions";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -9,9 +10,13 @@ import { ReviewGrid } from "@/components/review-card";
 import SectionHeader from "@/components/section-header";
 import { config } from "@/lib/config";
 import { db } from "@/lib/db";
+import { productDataOf } from "@/lib/pipeline/render-model";
+import { asShown } from "@/lib/public/content-kind";
+import { breakdown, tally } from "@/lib/public/counts";
 import { displayText } from "@/lib/public/display";
 import { cardSelect, LATEST_FIRST } from "@/lib/public/queries";
 import { categoryName, subcategoryName } from "@/lib/taxonomy/definitions";
+import { specRows } from "@/lib/taxonomy/spec-schema";
 import { themeStyle } from "@/lib/taxonomy/themes";
 
 /**
@@ -29,15 +34,16 @@ const load = cache(async (slug: string) => {
   if (!/^[a-z0-9-]{1,90}$/.test(slug)) return null;
   const entity = await db.productEntity.findUnique({ where: { slug } });
   if (!entity) return null;
-  const content = await db.normalizedReview.findMany({
+  const stored = await db.normalizedReview.findMany({
     where: {
       status: "PUBLISHED",
       contentEntities: { some: { productEntityId: entity.id } },
     },
     orderBy: LATEST_FIRST,
-    take: 60,
+    take: 500,
     select: cardSelect,
   });
+  const content = stored.map(asShown);
   // Products this one is compared with, ranked by how often.
   const peers = await db.contentEntity.groupBy({
     by: ["productEntityId"],
@@ -75,8 +81,8 @@ export async function generateMetadata({
   if (!data) return { title: "Product not found", robots: { index: false } };
   const { entity, content } = data;
   return {
-    title: `${entity.name}: reviews, comparisons and guides`,
-    description: `Everything Made4Buyers has filed about ${entity.name}${entity.brand && !entity.name.startsWith(entity.brand) ? ` by ${entity.brand}` : ""}: reviews, comparisons and buying guides.`,
+    title: `${entity.name}: reviews, comparisons and articles`,
+    description: `Everything Made4Buyers has filed about ${entity.name}${entity.brand && !entity.name.startsWith(entity.brand) ? ` by ${entity.brand}` : ""}: reviews, comparisons and articles.`,
     alternates: { canonical: `/product/${slug}` },
     // No published content yet: a thin page, not indexed.
     robots: content.length ? undefined : { index: false, follow: true },
@@ -91,7 +97,8 @@ export default async function ProductPage({
   const { slug } = await params;
   const data = await load(slug);
   if (!data) notFound();
-  const { entity, content, comparedWith } = data;
+  const { content, comparedWith } = data;
+  const entity = filed(data.entity);
   const reviews = content.filter((c) => c.kind === "REVIEW");
   const comparisons = content.filter((c) => c.kind === "COMPARISON");
   const guides = content.filter(
@@ -99,6 +106,8 @@ export default async function ProductPage({
   );
   const cat = entity.categorySlug;
   const aliases = entity.aliases.map((a) => displayText(a)).filter((a): a is string => Boolean(a) && a !== entity.name);
+  // Stated specifications only, and only for a reviewed or compared product (never one an article merely names).
+  const specs = reviews.length || comparisons.length ? specRows({ category: cat, subcategory: entity.subcategorySlug, fields: productDataOf(entity.factSummary)?.fields }).filter((r) => r.value) : [];
   const crumbs = [
     { name: "Home", href: "/" },
     ...(cat
@@ -122,7 +131,7 @@ export default async function ProductPage({
                 ? `Filed under ${categoryName(cat)}${entity.subcategorySlug ? ` → ${subcategoryName(cat, entity.subcategorySlug) ?? entity.subcategorySlug}` : ""}.`
                 : null,
               content.length
-                ? `${content.length} published ${content.length === 1 ? "piece" : "pieces"} about it.`
+                ? `${breakdown(tally(content))} published about it.`
                 : "Nothing published about it yet.",
             ]
               .filter(Boolean)
@@ -153,15 +162,33 @@ export default async function ProductPage({
                 )
               }
             >
-              It appears in an article that is still in editorial QA.
+              It appears on a page that is still in editorial QA.
             </EmptyState>
+          </div>
+        </section>
+      )}
+      {specs.length > 0 && (
+        <section className="section" aria-labelledby="p-specs">
+          <div className="wrap">
+            <SectionHeader id="p-specs" label="Specifications" title={`${entity.name} specifications`} />
+            <table className="spec-table">
+              <caption className="visually-hidden">Specifications of {entity.name}</caption>
+              <tbody>
+                {specs.map((r) => (
+                  <tr key={r.key}>
+                    <th scope="row">{r.label}</th>
+                    <td>{r.value}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </section>
       )}
       {[
         ["Reviews", reviews],
         ["Comparisons", comparisons],
-        ["Guides", guides],
+        ["Articles", guides],
       ].map(([label, rows]) =>
         (rows as typeof content).length ? (
           <section

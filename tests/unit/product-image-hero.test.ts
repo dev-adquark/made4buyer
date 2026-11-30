@@ -105,26 +105,19 @@ describe("hero image for a single-product review", () => {
     });
   });
 
-  it("never uses a product-matched stock photo: with no readable type, the category's representative photo", async () => {
-    // "Sony WH-1000XM6" is a product the Pexels stub has a matching "product" photo for: never used.
-    const d = await enrichImage({ productName: "WH-1000XM6", brand: "Sony", title: "Sony WH-1000XM6 review", categorySlug: "audio", kind: "REVIEW" });
-    expect(d).toMatchObject({ sourceType: "ENRICHMENT_SERVICE", subject: "ILLUSTRATIVE", imageType: "illustrative-category", isFallback: false, searchQuery: "headphones close up", matchBasis: "pexels:category" });
-    expect(d.altText).not.toMatch(/sony/i);
-    // Same when the kind is unknown: the safe default is single-product.
-    expect(await enrichImage({ productName: "WH-1000XM6", brand: "Sony", categorySlug: "audio" })).toMatchObject({ subject: "ILLUSTRATIVE", imageType: "illustrative-category" });
-  });
-
-  it("only when no photo provider can answer at all: the neutral category image, without calling Pexels", async () => {
-    local = withEnv({ PEXELS_API_KEY: undefined });
+  it("never uses a stock photo: without an exact photo the placeholder, without calling Pexels", async () => {
     const before = pexelsCalls();
-    const d = await enrichImage({ productName: "WH-1000XM6", brand: "Sony", title: "Sony WH-1000XM6 review", categorySlug: "audio", kind: "REVIEW" });
-    expect(d).toMatchObject({ sourceType: "PLACEHOLDER", sourceUrl: "/placeholders/audio.svg", imageType: "neutral-category", isFallback: true, licenseState: "OWNED_PLACEHOLDER" });
+    // The same when the kind is unknown: the safe default is single-product.
+    for (const kind of ["REVIEW", undefined]) {
+      const d = await enrichImage({ productName: "WH-1000XM6", brand: "Sony", title: "Sony WH-1000XM6 review", categorySlug: "audio", kind });
+      expect(d).toMatchObject({ sourceType: "PLACEHOLDER", sourceUrl: "/placeholders/audio.svg", imageType: "neutral-category", isFallback: true, licenseState: "OWNED_PLACEHOLDER" });
+    }
     expect(pexelsCalls()).toBe(before);
   });
 
-  it("when the Commons file does not load: reported, and the next relevant photo is used (never a placeholder)", async () => {
+  it("when the Commons file does not load: reported, and the placeholder", async () => {
     const d = await enrichImage({ productName: "Olight Warrior 3S", categorySlug: "tools-diy", kind: "REVIEW", productImages: [commons(`${stub.base}/pexels-img/broken.jpeg`)] });
-    expect(d).toMatchObject({ sourceType: "ENRICHMENT_SERVICE", subject: "ILLUSTRATIVE", imageType: "illustrative-category", isFallback: false });
+    expect(d).toMatchObject({ sourceType: "PLACEHOLDER", isFallback: true });
     expect(d.issues[0].message).toMatch(/Commons product image unusable/);
   });
 
@@ -132,8 +125,7 @@ describe("hero image for a single-product review", () => {
     const bad = { ...commons("https://www.olight.com/img/warrior.jpg") };
     const unlicensed = { ...commons(`${stub.base}/image/olight.png`), license: "" };
     const d = await enrichImage({ productName: "Olight Warrior 3S", categorySlug: "tools-diy", kind: "REVIEW", productImages: [bad, unlicensed] });
-    expect(d.sourceType).not.toBe("WIKIMEDIA_COMMONS");
-    expect(d).toMatchObject({ subject: "ILLUSTRATIVE", imageType: "illustrative-category" });
+    expect(d).toMatchObject({ sourceType: "PLACEHOLDER", isFallback: true });
   });
 
   it("keeps the source's explicitly licensed image as the product image when there is no Commons photo", async () => {
@@ -155,26 +147,17 @@ describe("illustrative photos for category-level content", () => {
     else expect(d).toMatchObject({ sourceType: "PLACEHOLDER", imageType: "neutral-category" });
   });
 
-  it("a guide about one product (PRIMARY link) follows the single-product rule: never a product-matched stock photo", async () => {
+  it("a guide about one product (PRIMARY link) follows the single-product rule: the placeholder", async () => {
     const d = await enrichImage({ productName: "NordVPN", title: "NordVPN guide", categorySlug: "security-software", kind: "AI_GUIDE", singleProduct: true });
-    expect(d.subject).not.toBe("PRODUCT");
-    if (d.sourceType === "ENRICHMENT_SERVICE") expect(d).toMatchObject({ subject: "ILLUSTRATIVE", imageType: "illustrative-product-type" });
-    else expect(d).toMatchObject({ sourceType: "PLACEHOLDER", imageType: "neutral-category" });
-  });
-
-  it("single-product pages without a readable product type get the category's photo (its description names the category topic)", async () => {
-    const d = await enrichImage({ productName: "Zx-9", title: "Zx-9 review", categorySlug: "luggage-travel", kind: "REVIEW" });
-    expect(d).toMatchObject({ sourceType: "ENRICHMENT_SERVICE", subject: "ILLUSTRATIVE", imageType: "illustrative-category", searchQuery: "suitcase travel" });
+    expect(d).toMatchObject({ sourceType: "PLACEHOLDER", imageType: "neutral-category" });
   });
 });
 
 describe("image rank and provenance", () => {
   const pexels = { isFallback: false, licenseState: "VERIFIED", sourceType: "ENRICHMENT_SERVICE" };
   it("a stock photo is worthless on a single-product page and as a 'product' photo anywhere", () => {
-    // A category photo on a single-product page beats only the placeholder; a product-type photo beats it.
-    expect(imageRank({ ...pexels, subject: "ILLUSTRATIVE", imageType: "illustrative-category" }, { singleProduct: true })).toBe(0.5);
-    expect(imageRank({ ...pexels, subject: "ILLUSTRATIVE", imageType: "illustrative-product-type" }, { singleProduct: true })).toBe(1);
-    expect(imageRank({ ...pexels, subject: "ILLUSTRATIVE", imageType: null }, { singleProduct: true })).toBe(0);
+    expect(imageRank({ ...pexels, subject: "ILLUSTRATIVE", imageType: "illustrative-category" }, { singleProduct: true })).toBe(0);
+    expect(imageRank({ ...pexels, subject: "ILLUSTRATIVE", imageType: "illustrative-product-type" }, { singleProduct: true })).toBe(0);
     expect(imageRank({ ...pexels, subject: "PRODUCT", imageType: null }, { singleProduct: false })).toBe(0);
     expect(imageRank({ ...pexels, subject: "ILLUSTRATIVE", imageType: "illustrative-category" }, { singleProduct: false })).toBe(1);
     expect(imageRank({ ...pexels, subject: "ILLUSTRATIVE", imageType: "illustrative-category" })).toBe(1);

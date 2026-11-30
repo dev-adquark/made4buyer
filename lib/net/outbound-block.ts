@@ -10,3 +10,13 @@ const store = new AsyncLocalStorage<true>();
 
 export const blockOutbound = <T>(fn: () => Promise<T>): Promise<T> => store.run(true, fn);
 export const outboundBlocked = (): boolean => store.getStore() === true;
+
+/**
+ * Hard guarantee for the free reviewed-price check: inside freeFetchOnly() safeFetch reaches only
+ * URLs `permitted` accepts (every redirect hop included) and every paid-API call is refused.
+ */
+const free = new AsyncLocalStorage<(url: URL) => boolean>();
+
+export const freeFetchOnly = <T>(permitted: (url: URL) => boolean, fn: () => Promise<T>): Promise<T> => free.run(permitted, fn);
+export const paidCallsBlocked = (): boolean => free.getStore() !== undefined;
+export const hostPermitted = (url: URL): boolean => free.getStore()?.(url) ?? true;

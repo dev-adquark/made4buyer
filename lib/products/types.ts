@@ -5,6 +5,8 @@
  * enrichment job (lib/products/enrich.ts).
  */
 
+import type { SpecFieldName } from "./specs";
+
 /** Where a fact came from, strongest authority first (see SOURCE_AUTHORITY). */
 export type FactSource =
   | "MANUFACTURER" // the brand's own product page / specifications
@@ -29,6 +31,7 @@ export const SOURCE_AUTHORITY: Record<FactSource, number> = {
 export type FactStatus = "VERIFIED" | "SUPPORTED" | "CONFLICTING" | "STALE" | "UNKNOWN" | "UNAVAILABLE" | "NOT_APPLICABLE";
 
 export type FactField =
+  | SpecFieldName
   | "brand"
   | "productName"
   | "model"
@@ -51,11 +54,6 @@ export type FactField =
   | "pros"
   | "cons"
   | "color"
-  | "weight"
-  | "dimensions"
-  | "material"
-  | "capacity"
-  | "warranty"
   | "compatibility"
   | "features"
   | "platform"
@@ -94,7 +92,7 @@ export type ResolvedFact = {
   chosen: Fact | null;
   /** Every other fact seen for this field (for Admin). */
   alternatives: Fact[];
-  /** Plain-language reason, e.g. "manufacturer and retailer agree", "price older than 48 h". */
+  /** Plain-language reason, e.g. "manufacturer and retailer agree", "price older than the price window". */
   note: string;
 };
 

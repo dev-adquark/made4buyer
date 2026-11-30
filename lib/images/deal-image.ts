@@ -1,6 +1,6 @@
 import { variantParam } from "@/lib/commerce/shopify";
 import { registrableDomain } from "@/lib/products/page-extract";
-import { onOfficialImageCdn, onOfficialImageDomain } from "./remote-patterns";
+import { OFFICIAL_REGIONAL_DOMAINS, onMakerImageCdn, onOfficialImageCdn, onOfficialImageDomain, ownerImageAllowed } from "./remote-patterns";
 
 /**
  * Deal-card images: the official product page's OWN photo of that exact product / variant.
@@ -22,7 +22,9 @@ import { onOfficialImageCdn, onOfficialImageDomain } from "./remote-patterns";
  * neutral brand/category placeholder, never another product's photo.
  */
 
-export type DealImageSource = "shopify-variant" | "shopify-product" | "json-ld" | "og:image";
+/** "admin-confirmed": the exact photo an admin confirmed, found again on the official page (lib/commerce/reviewed-price). */
+/** "owner-official-image": a hand-checked official image of an Owner list "official-image" row (ownerImageAllowed). */
+export type DealImageSource = "shopify-variant" | "shopify-product" | "json-ld" | "og:image" | "admin-confirmed" | "owner-official-image";
 export type StoredDealImage = { src: string; alt: string | null; source: DealImageSource; width?: number; height?: number };
 export type DealImage = StoredDealImage;
 
@@ -71,7 +73,7 @@ export function officialImageUrl(raw: string | undefined, pageUrl: string, domai
     return null;
   }
   if (/\.svg$/i.test(u.pathname)) return null;
-  return onOfficialImageCdn(u.toString()) ? u.toString() : null;
+  return onOfficialImageCdn(u.toString()) || onMakerImageCdn(u.toString(), domain) ? u.toString() : null;
 }
 
 function imageValues(v: unknown): Array<{ url?: string; width?: number; height?: number; alt?: string }> {
@@ -188,7 +190,7 @@ export function extractOfficialProductImages(raw: unknown, canonicalUrl: string,
 /** Reads `data.productImages` back (only well-formed entries). */
 export function storedDealImages(data: unknown): StoredDealImage[] {
   const list = isObj(data) && Array.isArray(data.productImages) ? data.productImages : [];
-  const sources: DealImageSource[] = ["shopify-variant", "shopify-product", "json-ld", "og:image"];
+  const sources: DealImageSource[] = ["shopify-variant", "shopify-product", "json-ld", "og:image", "admin-confirmed", "owner-official-image"];
   return list.filter(isObj).flatMap((x) => {
     const src = str(x.src);
     const source = sources.find((s) => s === x.source);
@@ -236,18 +238,22 @@ export function dealImage(product: DealImageProduct | null | undefined, opts: { 
   if (!product) return null;
   const domain = domainOf(product.canonicalUrl);
   if (!domain || !product.canonicalUrl.toLowerCase().startsWith("https://")) return null;
-  if (product.brand?.officialDomain) {
-    const official = registrableDomain(product.brand.officialDomain.toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, ""));
-    if (official !== domain) return null; // a retailer's page: not the brand's own photo
-  }
+  const official = product.brand?.officialDomain ? registrableDomain(product.brand.officialDomain.toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "")) : null;
+  // A page on the maker's listed regional domain carries only its hand-checked official image.
+  const regional = Boolean(official && OFFICIAL_REGIONAL_DOMAINS[official]?.includes(domain));
+  if (official && official !== domain && !regional) return null; // a retailer's page: not the brand's own photo
   const broken = brokenImageSrcs(product.data);
   for (const img of storedDealImages(product.data)) {
     if (broken.has(img.src)) continue; // the image-integrity job found it no longer loads
-    if (officialImageUrl(img.src, product.canonicalUrl, domain) !== img.src) continue;
+    if (img.source === "owner-official-image") {
+      if (ownerImageAllowed(img.src, official ?? domain)) return img;
+      continue;
+    }
+    if (regional || officialImageUrl(img.src, product.canonicalUrl, domain) !== img.src) continue;
     // On the brand's own official domain (checked above) or its commerce CDN: loads directly. Deal
     // cards also require the domain to be on the reviewed list (OFFICIAL_IMAGE_DOMAINS) or a listed
     // CDN; a review hero only needs the brand's own registered domain (opts.requireListedDomain = false).
-    if (opts.requireListedDomain !== false && !onOfficialImageDomain(img.src) && !onOfficialImageCdn(img.src)) continue;
+    if (opts.requireListedDomain !== false && !onOfficialImageDomain(img.src) && !onOfficialImageCdn(img.src) && !onMakerImageCdn(img.src, domain)) continue;
     return img;
   }
   return null;

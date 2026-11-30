@@ -1,5 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 import { expect, type APIRequestContext } from "@playwright/test";
+import { weeklyGateKey } from "../../lib/jobs/weekly-gate";
 
 /**
  * Commerce fixtures for the populated /deals E2E (tests/e2e/deals.spec.ts), written straight to the
@@ -108,7 +109,7 @@ export async function seedDealFixtures(now = new Date()) {
   await offer(mattress.id, FIX.duplicateUrl, { price: FIX.valid.price, listPrice: FIX.valid.listPrice, observedAt: new Date(t - 3 * HOUR), linkStatus: "OK", availability: "InStock" });
 
   const pillow = await product(brand.id, FIX.stale.product, FIX.stale.url, now, { sku: "SL-CP-STD", price: 59, listPrice: 79, availability: "InStock" });
-  await offer(pillow.id, FIX.stale.url, { price: 59, listPrice: 79, observedAt: new Date(t - 72 * HOUR), linkStatus: "OK", availability: "InStock" });
+  await offer(pillow.id, FIX.stale.url, { price: 59, listPrice: 79, observedAt: new Date(t - 216 * HOUR), linkStatus: "OK", availability: "InStock" });
 
   const blanket = await product(brand.id, FIX.outOfStock.product, FIX.outOfStock.url, now, { sku: "SL-WB-15", price: 149, listPrice: 199, availability: "OutOfStock" });
   await offer(blanket.id, FIX.outOfStock.url, { price: 149, listPrice: 199, observedAt: recent, linkStatus: "OK", availability: "OutOfStock" });
@@ -119,8 +120,13 @@ export async function seedDealFixtures(now = new Date()) {
   return { brandId: brand.id };
 }
 
-/** Runs the commerce-collect cron job (no network: no Apify runs are stored) and returns its result. */
+/**
+ * Runs the commerce-collect cron job (no network: no Apify runs are stored) and returns its result.
+ * A cron entry runs at most once a week (lib/jobs/weekly-gate.ts), so the E2E database's marker is
+ * removed first: each call stands for the next week's scheduled run.
+ */
 async function runCollect(request: APIRequestContext) {
+  await db().jobLock.deleteMany({ where: { name: weeklyGateKey("commerce-collect", null) } });
   const res = await request.get("/api/cron/commerce-collect", { headers: CRON });
   expect(res.status(), "commerce-collect cron").toBe(200);
   const body = (await res.json()) as { results?: Record<string, { staleOffers?: number }> };
@@ -147,7 +153,7 @@ export async function cleanupDealFixtures(request: APIRequestContext) {
   if (brand) await db().commerceBrand.delete({ where: { id: brand.id } });
 
   const sentinel = await product(null, FIX.sentinel.product, FIX.sentinel.url, new Date(), { sku: "SL-SENTINEL", price: 10, listPrice: 20, availability: "InStock" });
-  await offer(sentinel.id, FIX.sentinel.url, { price: 10, listPrice: 20, observedAt: new Date(Date.now() - 72 * HOUR), linkStatus: "OK", availability: "InStock" });
+  await offer(sentinel.id, FIX.sentinel.url, { price: 10, listPrice: 20, observedAt: new Date(Date.now() - 216 * HOUR), linkStatus: "OK", availability: "InStock" });
   const r = await runCollect(request);
   await db().commerceProduct.deleteMany({ where: { canonicalUrl: FIX.sentinel.url } });
   expect(r.staleOffers ?? 0, "cache purge after cleanup").toBeGreaterThanOrEqual(1);

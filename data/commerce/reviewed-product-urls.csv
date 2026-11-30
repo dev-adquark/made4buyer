@@ -1,0 +1,82 @@
+# Owner's list: every price and photo was checked against the maker's page.
+# Admin -> Reviewed prices -> Owner list: dry run, then apply (creates the missing brands, sets missing product brands, imports these rows).
+# Columns: review slug, official page, variant, brand, official domain, mode ("photo-only" = never a price), confirmed photo.
+# Mode "page-name=<name>": the owner confirmed that the maker's page sells exactly the reviewed product under another name. The page must then state exactly that
+# product name (case and spacing aside) and the brand; every other check is the normal one. Written by hand per row, never inferred; no comma in the name.
+# A row's brand is also set on a reviewed product that has NO brand yet, when the review's product name or headline contains it as a whole word (audited; the
+# dry run lists it). A product that has a brand, or one an editor changed or cleared, is never touched.
+# Mode "official-image": a hand-checked official image for a row whose page cannot pass the product-page checks (software, a catalogue or distributor photo).
+# The page is never read and no price or spec is ever taken. The image must be on the maker's own listed domain (or its listed regional/distributor domain,
+# OFFICIAL_REGIONAL_DOMAINS), on a host listed for that maker, or on images.icecat.biz without any query (never store a token), and load as an image in that run.
+# Mode "owner-confirmed-photo": photo-only, for a maker page that refuses automated reads (HTTP 403, a bot challenge the job never works around).
+# The photo must be on the maker's own domain and is attached only in a run where the photo itself loads as an image; a page that can be read is checked as usual.
+# ?country=US keeps these stores on US prices.
+product,url,variant,brand,domain,mode,image
+aer-sports-duffel-review,https://aersf.com/products/sports-duffel?country=US,AER11020,Aer,aersf.com,,https://aersf.com/cdn/shop/files/AER11020_1_sportsduffel_34hero_1200x1200.jpg?v=1788460304
+aer-sports-duffel-max-review,https://aersf.com/products/sports-duffel-max?country=US,AER11019,Aer,aersf.com,,https://aersf.com/cdn/shop/files/AER11019_1_sportsduffelmax_34hero_1200x1200.jpg?v=1788540788
+# Away: photo-only. The price differs by colour and the review names no colour. The page lists several variants and none is confirmed: where the check cannot
+# accept it as exactly this product, it attaches nothing.
+away-large-featherlight-backpack-review,https://www.awaytravel.com/products/featherlight-backpack-large?country=US,,Away,awaytravel.com,photo-only,https://www.awaytravel.com/cdn/shop/files/PDP_Featherlight_Backpack_Large_Camel_02.jpg?v=1770068271
+# Bellroy: photo-only. The pages carry no price at all (2026-11-27): a script loads it from products.bellroy.com, whose robots.txt disallows every crawler, in the visitor's own currency.
+bellroy-classic-messenger-13l-review,https://bellroy.com/products/classic-messenger,BCYA-BLK-244,Bellroy,bellroy.com,photo-only,https://bellroy-product-images.imgix.net/bellroy_dot_com_gallery_image/USD/BCYA-BLK-244/0
+bellroy-classic-messenger-6l-review,https://bellroy.com/products/classic-messenger,BCYB-CML,Bellroy,bellroy.com,photo-only,https://bellroy-cms-images.imgix.net/Bellroy-BCYB-CML-244-08-Print.jpg
+bellroy-laneway-daily-pouch-review,https://bellroy.com/products/laneway-daily-pouch,EOAA-INK-238,Bellroy,bellroy.com,photo-only,https://bellroy-product-images.imgix.net/bellroy_dot_com_gallery_image/USD/EOAA-INK-238/0
+olight-imini-2-review,https://www.olight.com/store/imini-2-rechargeable-mini-flashlight,IMINI2MB,Olight,olight.com,,https://cdn.olightstore.com/image/01-lajz3j.jpg
+# Peak Design: photo-only. /global/ is the maker's Global store (USD, but not US prices: 15L 161.89 on 2026-11-27). The US store has no path of its own:
+# /products/... answers only US visitors and redirects every other one (this site's server too) to a regional store, which the job rejects (REDIRECTED).
+peak-design-city-backpack-15l-review,https://www.peakdesign.com/global/products/city-backpack,BCBP-15-BK-1,Peak Design,peakdesign.com,photo-only,https://cdn.shopify.com/s/files/1/2986/1172/files/City-Backpack-15L-Black-12530_1.jpg?v=1786048547
+peak-design-city-crescent-6l-review,https://www.peakdesign.com/global/products/city-crescent?Color=Black&Size=6L,BCCT-6-BK-1,Peak Design,peakdesign.com,photo-only,https://cdn.shopify.com/s/files/1/2986/1172/files/City-Crescent-6L-Black-12829.jpg?v=1786048264
+peak-design-city-crescent-12l-review,https://www.peakdesign.com/global/products/city-crescent?Color=Black&Size=12L,BCCT-12-BK-1,Peak Design,peakdesign.com,photo-only,https://cdn.shopify.com/s/files/1/2986/1172/files/City-Crescent-12L-Black-12915.jpg?v=1786048840
+tom-bihn-adept-roll-top-backpack-review,https://www.tombihn.com/products/adept?country=US,TB0135-BKND,TOM BIHN,tombihn.com,,https://cdn.shopify.com/s/files/1/1089/8530/files/TB0135-BK-Adept-BlackBallistic-GreyLabel.jpg?v=1786736340
+# Motorola, Google and Samsung products had no brand when first listed: the Owner list sets it (see above). A row stays rejected only if the review does not name the brand.
+# Google: photo-only. The price differs by storage and carrier and the reviews name no storage.
+# Samsung Z Fold 8 and Z Fold 8 Ultra: photo-only. /buy/ states ONE preselected configuration and the reviews name none.
+# For these Google and Samsung rows too: where the check cannot accept the page as exactly the reviewed product, it attaches nothing.
+# Samsung Galaxy Watch 9: the review tested the 44mm Bluetooth model in Silver, so the row is that variant's own page (409.99 USD, 2026-11-27).
+i-used-the-motorola-edge-2026-all-summer-long-but-it-never-won-me-over,https://www.motorola.com/us/en/p/phones/motorola-edge/edge-2026/pmipmjr44mu,,Motorola,motorola.com,,https://p2-ofp.static.pub//fes/cms/2026/06/02/qam0j2nmsldb03x7mksjsvm7f3djla789039.png
+google-pixel-11-the-pixel-11-is-a-bigger-upgrade-than-i-expected-but-it-still-left-me-want,https://store.google.com/us/config/pixel_11?hl=en-US,,Google,google.com,photo-only,https://lh3.googleusercontent.com/eidMOLW8BNKptJyMYyCRPJSEgw4i0fkAiNqaDp8KiEVofvpSudQVGGhaWvX-JOx_YZ119Idni0as6MDPYHiiiOi1Pd5jxXDFYoU
+google-pixel-11-pro-the-pixel-11-pro-should-be-a-disappointment-but-after-3-weeks-with-the,https://store.google.com/us/config/pixel_11_pro?hl=en-US,,Google,google.com,photo-only,https://lh3.googleusercontent.com/beOpcloabeF__4tAXQNPZhrLwrCQcydc0MwgriEsw091bZezEmD00e_uSfumkQCr1ye-lZFvDd-oQQFtg2DBxYelQGi-BxUDMVo
+google-pixel-11-pro-fold-i-tried-out-the-pixel-11-pro-fold-and-google-still-can-t-convince,https://store.google.com/us/config/pixel_11_pro_fold?hl=en-US,,Google,google.com,photo-only,https://lh3.googleusercontent.com/FSUReWBAL3dUbfvsU4ui21IadC8bDqwPgz_liH_sCawgHkp-_I7lFa_XKvineCVe1FgN-u86_Bl2LNpopdq21Ix1qQmmjqg3g2w
+samsung-galaxy-z-fold-8-ultra-i-loved-using-the-galaxy-z-fold-8-ultra-but-i-wouldn-t-spend,https://www.samsung.com/us/smartphones/galaxy-z-fold8-ultra/buy/,,Samsung,samsung.com,photo-only,https://images.samsung.com/is/image/samsung/p6pim/us/f2607/gallery/us-galaxy-z-fold8-ultra-f976-600251-sm-f976udgexaa-553838556
+samsung-galaxy-z-fold-8-the-galaxy-z-fold-8-is-exactly-what-i-ve-wanted-in-a-foldable-but,https://www.samsung.com/us/smartphones/galaxy-z-fold8/buy/,,Samsung,samsung.com,photo-only,https://images.samsung.com/is/image/samsung/p6pim/us/f2607/gallery/us-galaxy-z-fold8-f971-600257-sm-f971uzgaxaa-553841197
+samsung-galaxy-watch-9-the-galaxy-watch-9-is-a-great-watch-with-one-problem-you-ll-notice,https://www.samsung.com/us/watches/galaxy-watch9/buy/galaxy-watch9-44mm-silver-bluetooth-sku-sm-l350nzsdxaa/,44mm Bluetooth Silver,Samsung,samsung.com,,https://images.samsung.com/is/image/samsung/p6pim/us/sm-l350nzsdxaa/gallery/us-galaxy-watch9-l350-sm-l350nzsdxaa-554138929
+# CUKTECH and RISION: like Motorola, Google and Samsung above, the Owner list sets a missing brand.
+# CUKTECH: photo-only, the maker's store shows 0.00 and sold out (it sends buyers to another seller).
+the-70-cuktech-25-power-bank-se-is-impressively-good-but-has-one-catch,https://cuktech.com/products/cuktech-25-power-bank-se,,CUKTECH,cuktech.com,photo-only,https://cuktech.com/cdn/shop/files/252N_1200x1200.jpg?v=1778206386
+i-turned-my-phone-into-a-thermal-camera-with-the-rision-magic-pro,https://www.rision.com/products/rision-magic-pro-smartphone-thermal-camera?country=US,AF02,RISION,rision.com,,https://www.rision.com/cdn/shop/files/RISION_Magic_Pro_Thermal_Camera_for_Phone.png?v=1785839725
+# Hydro Flask: owner-confirmed-photo. The site answers this site's fetch with a bot challenge (HTTP 403), so the page was confirmed through Google's index on
+# 2026-11-27: the indexed title of exactly this address is the reviewed product ("16 oz All Around™ Tumbler"), and Google Images lists the photo with exactly this
+# address as its source page. The review names no colour: the photo is the Black one (T16CPC001), 200 image/jpeg.
+hydro-flask-16-oz-all-around-tumbler-review,https://www.hydroflask.com/16-oz-all-around-tumbler,,Hydro Flask,hydroflask.com,owner-confirmed-photo,https://www.hydroflask.com/media/catalog/product/t/1/t16cpc001_16ozallaroundtumblerpressinlid_black_straighton_1.jpg
+# Fjallraven: official-image. fjallraven.com refuses automated reads of the page and its photo (403). The photo is the same article (F23200388-550, Black) on
+# fjallravenasia.com, named on fjallraven.com's International contacts page as the site of Fenix Outdoor Asia Pacific (seen in Google's index 2026-11-30);
+# its product page https://www.fjallravenasia.com/products/high-coast-pro-foldsack-26 lists this file under exactly this product name.
+fjallraven-high-coast-pro-foldsack-26-review,https://www.fjallraven.com/us/en-us/bags-gear/backpacks-bags/shoulder-bags/high-coast-pro-foldsack-26/,,Fjallraven,fjallraven.com,official-image,https://www.fjallravenasia.com/cdn/shop/files/High_Coast_Pro_Foldsack_26_23200388-550_A_MAIN-Photoroom.png?v=1785921062
+# No row (2026-11-27): no exact, confirmed official page.
+# westbreeze-packing-cubes-review: the maker's only product is "Pack & Hang Cubes Kit" (139.00 USD). Checked again 2026-11-30 against the public review: contents,
+# dimensions, litres and three of the four weights match, but the LARGE cube does not: the review says 9.7 oz (275 g), the maker's page says 260 g (9.17 oz).
+# Activated 2026-11-30 on the owner's instruction: the only difference is one cube weight (review 275 g, maker 260 g).
+# OFFICIAL_IMAGE_DOMAINS in lib/images/remote-patterns.ts:
+westbreeze-packing-cubes-review,https://www.westbreezetravel.com/products/packing-cubes-hanging-wardrobe,,Westbreeze,westbreezetravel.com,page-name=Pack & Hang Cubes Kit,https://www.westbreezetravel.com/cdn/shop/files/002_items.webp?v=1751385793
+# ugreen-magsafe-car-mount-review: Activated 2026-11-30 on the owner's instruction (review size 3.8 x 5.7 cm; the maker's diagram says 8.4 cm folded). Ugreen 75666 (model LP970), https://eu.ugreen.com/products/75666, matches the review's features (twist-to-lock
+# suction, one adhesive plate, two metal rings, no charging, 360 degrees) and looks like the device in the source's photo, but the maker's diagram says 8.4 cm folded
+# where the review says 1.5 x 2.25 in (3.8 x 5.7 cm). The owner accepted this difference.
+ugreen-magsafe-car-mount-review,https://eu.ugreen.com/products/75666,75666,Ugreen,ugreen.com,official-image,https://eu.ugreen.com/cdn/shop/files/6146YBFJ1UL.jpg?v=1793690085
+# Philips: official-image from Icecat (open catalogue, Brand Philips, AC0950/10, GTIN 8720389039393, "PureProtect Mini 900 Series"). The review states NO model
+# number: AC0950/10 (the Smart model, white) was chosen because the review describes the app and a three-layer filter with carbon. The row is keyed by the review
+# slug, so it attaches whatever the product is named (it was imported as "Coway Airmega ProX"). The page is Philips' own Australian page of that model.
+coway-airmega-prox-philips-900-series-review-is-this-small-air-purifier-good,https://www.philips.com.au/c-p/AC0950_10/pureprotect-mini-900-series,AC0950/10,Philips,philips.com,official-image,https://images.icecat.biz/img/gallery/abfa97b814dbe629772c51ad58674842345ce3dd.jpg
+# Software: official-image, each image seen and checked 2026-11-30. Where no other note is given the maker's page named in the row names the image.
+# monday.com and NordVPN pages answer automated reads with a bot challenge (never worked around): Google's index lists each image with that page as its source.
+clickup-review-2026-pros-and-cons-pricing-features-and-guides,https://clickup.com/,,ClickUp,clickup.com,official-image,https://clickup.com/assets/brand/clickup-meta.png
+expressvpn-review-is-the-price-worth-it-in-2026,https://www.expressvpn.com/,,ExpressVPN,expressvpn.com,official-image,https://www.expressvpn.com/wp-ws-cache/uploads-expressvpn/2025/11/ff-fb-badge-e0c00340498c9742be8948c3f6f7f2156a0b6c76.png
+icedrive-review-in-2026-cloud-storage-pricing-and-features,https://icedrive.net/apps/desktop-laptop,,Icedrive,icedrive.net,official-image,https://icedrive.net/assets/frontend/img/laptop-lg.png
+monday-com-review-2026-pros-cons-pricing-features-and-guides,https://support.monday.com/hc/en-us/articles/115005317249-The-basics-of-a-board,,monday.com,monday.com,official-image,https://support.monday.com/hc/article_attachments/17768544723346
+nordvpn-review-2026-features-security-pricing-and-more,https://nordvpn.com/press-area/,,NordVPN,nordvpn.com,official-image,https://ic.nordcdn.com/v1/https://sb.nordcdn.com/transform/49f6c5c2-541e-4edd-b7d3-4c7fd0d7a99c/desktop-mobile-dashboard-devices-md?X-Nord-Credential=T4PcHqfACi8Naxvulzf4IE8XT4oypRTi0blOOGwbK2A8L4fcPw52k3qkvbkYH&X-Nord-Signature=fvXOISHFQ7zjPobx0Fx4nLWFgA6%2BB7A5Oi6BPU6TaWI%3D
+pcloud-review-is-the-cloud-storage-provider-any-good,https://www.pcloud.com/,,pCloud,pcloud.com,official-image,https://pcdn-www.pcloud.com/ZWpX9/images/social_img/home.png
+# Surfshark: the home page banner is a Black Friday sale, so this is the app screenshot of the macOS download page.
+surfshark-vpn-review-2026-features-security-pricing-and-more,https://surfshark.com/download/macos,,Surfshark,surfshark.com,official-image,https://surfshark.com/wp-content/uploads/2026/10/mac_hero.webp
+sync-com-review-free-and-secure-storage-updated-2025,https://www.sync.com/business-cloud-storage/,,Sync.com,sync.com,official-image,https://www.sync.com/hubfs/product-sharing@2x.jpg
+zoho-projects-review-2026-features-pricing-ease-of-use-and-more,https://www.zoho.com/projects/,,Zoho,zoho.com,official-image,https://www.zohowebstatic.com/sites/zweb/images/projects/home/projects-ui.png
+# and the product is not sold in the US.
+# what-to-know-before-buying-winix-5510: the maker's robots.txt disallows this kind of crawler and its product page answered HTTP 404.

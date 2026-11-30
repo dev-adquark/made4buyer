@@ -2,11 +2,10 @@ import { tokenize } from "@/lib/util/text";
 import { imageTopic, type ImageTopic } from "@/lib/pipeline/image-topics";
 
 /**
- * The kind of product a single-product page is about, read from the product's own name and the
- * review's title (never from the category, which can be wrong: a tumbler filed under travel must
- * not get a suitcase photo). Used to find a relevant, labelled illustrative photo of that kind of
- * product when no licensed photo of the exact product exists. A photo qualifies only if its own
- * description names the product type (`accept`), so an off-topic photo is never used.
+ * The kind of product a text names, read from the product's own name and the article's title (never
+ * from the category, which can be wrong: a tumbler filed under travel is not a suitcase). Used for the
+ * topic of an editorial article's labelled photo and for product classification. A photo qualifies only
+ * if its own description names the type (`accept`), so an off-topic photo is never used.
  */
 type TypeRule = { key: string; label: string; match: string[]; queries: string[]; accept: string[]; allowWith?: string[]; reject?: string[] };
 
@@ -21,9 +20,9 @@ const TYPES: TypeRule[] = [
   { key: "flashlight", label: "a flashlight", match: ["flashlight", "torch", "headlamp", "imini", "keychain light", "edc light"], queries: ["small flashlight", "flashlight in hand"], accept: ["flashlight", "torch", "headlamp"] },
   { key: "packing-cubes", label: "packing cubes", match: ["packing cube", "packing cubes", "packing organizer"], queries: ["packing cubes suitcase", "organized packing clothes"], accept: ["packing", "cubes", "suitcase", "clothes", "luggage", "organizer"] },
   { key: "duffel", label: "a duffel bag", match: ["duffel", "duffle", "weekender", "holdall"], queries: ["duffel bag", "travel duffle bag"], accept: ["duffel", "duffle", "bag", "holdall"] },
-  { key: "sling", label: "a sling bag", match: ["sling", "crescent", "crossbody", "hip pack", "waist pack", "fanny pack"], queries: ["sling bag", "crossbody bag", "crossbody bag street style", "sling bag fashion", "crossbody bag woman", "man with crossbody bag", "small shoulder bag", "chest bag", "travel sling bag"], accept: ["sling", "crossbody", "bag", "pack"], reject: ["cocktail", "cocktails", "drink", "drinks", "beverage", "glass", "singapore", "pineapple", "slingshot", "catapult", "arm", "injury", "injured", "bandage", "medical", "baby", "infant", "carrier"] },
+  { key: "sling", label: "a sling bag", match: ["sling", "sling bag", "crescent", "crossbody", "hip pack", "waist pack", "fanny pack"], queries: ["sling bag", "crossbody bag", "crossbody bag street style", "sling bag fashion", "crossbody bag woman", "man with crossbody bag", "small shoulder bag", "chest bag", "travel sling bag"], accept: ["sling", "crossbody", "bag", "pack"], reject: ["cocktail", "cocktails", "drink", "drinks", "beverage", "glass", "singapore", "pineapple", "slingshot", "catapult", "arm", "injury", "injured", "bandage", "medical", "baby", "infant", "carrier"] },
   { key: "messenger", label: "a messenger bag", match: ["messenger", "briefcase", "laptop bag", "tote"], queries: ["messenger bag", "leather laptop bag"], accept: ["messenger", "bag", "briefcase", "tote"] },
-  { key: "backpack", label: "a backpack", match: ["backpack", "daypack", "rucksack", "roll top", "rolltop"], queries: ["backpack", "travel backpack"], accept: ["backpack", "rucksack", "bag", "daypack"] },
+  { key: "backpack", label: "a backpack", match: ["backpack", "daypack", "rucksack", "roll top", "rolltop", "foldsack"], queries: ["backpack", "travel backpack"], accept: ["backpack", "rucksack", "bag", "daypack"] },
   { key: "suitcase", label: "a suitcase", match: ["suitcase", "carry on", "carry-on", "luggage", "spinner", "check in"], queries: ["suitcase", "carry on luggage"], accept: ["suitcase", "luggage", "baggage", "trolley"] },
   { key: "air-purifier", label: "an air purifier", match: ["air purifier", "purifier", "airmega"], queries: ["air purifier in living room", "air purifier", "air purifier machine", "home air purifier", "air purifier bedroom", "white air purifier", "air purifier device", "air cleaner purifier"], accept: ["purifier"] },
   { key: "shaver", label: "an electric shaver", match: ["shaver", "shavers", "razor", "trimmer", "groomer"], queries: ["electric shaver", "electric razor"], accept: ["shaver", "razor", "shaving", "trimmer"] },
@@ -33,6 +32,7 @@ const TYPES: TypeRule[] = [
   { key: "laptop", label: "a laptop", match: ["laptop", "notebook", "macbook", "chromebook", "ultrabook"], queries: ["laptop on desk", "open laptop"], accept: ["laptop", "notebook", "macbook", "computer"] },
   { key: "tablet", label: "a tablet", match: ["tablet", "ipad"], queries: ["tablet device", "tablet in hands"], accept: ["tablet", "ipad"] },
   { key: "doorbell", label: "a video doorbell", match: ["doorbell", "video doorbell"], queries: ["video doorbell front door"], accept: ["doorbell", "door"] },
+  { key: "thermal-camera", label: "a thermal camera", match: ["thermal camera", "thermal imaging", "thermal imager", "thermal attachment", "thermal monocular"], queries: ["thermal imaging camera"], accept: ["thermal", "infrared"], reject: ["mug", "bottle", "flask", "paper", "clothing", "underwear"] },
   { key: "security-camera", label: "a security camera", match: ["security camera", "indoor camera", "outdoor camera", "cam pan", "floodlight cam", "spotlight cam"], queries: ["home security camera"], accept: ["camera", "security", "surveillance", "cctv"] },
   { key: "webcam", label: "a webcam", match: ["webcam", "web camera"], queries: ["webcam on monitor"], accept: ["webcam", "camera"] },
   { key: "camera", label: "a camera", match: ["camera", "mirrorless", "dslr", "action cam", "gopro"], queries: ["camera photography", "mirrorless camera"], accept: ["camera", "lens", "photography"] },
@@ -52,7 +52,7 @@ const TYPES: TypeRule[] = [
   { key: "blender", label: "a blender", match: ["blender", "mixer"], queries: ["kitchen blender smoothie"], accept: ["blender", "smoothie", "mixer"] },
   { key: "drone", label: "a drone", match: ["drone", "quadcopter"], queries: ["drone flying"], accept: ["drone", "quadcopter"] },
   { key: "stroller", label: "a stroller", match: ["stroller", "pram", "pushchair"], queries: ["baby stroller"], accept: ["stroller", "pram", "baby"] },
-  { key: "pouch", label: "a pouch or organizer", match: ["pouch", "tech pouch", "tech kit", "cable organizer", "wallet", "card holder", "toiletry kit", "dopp kit"], queries: ["leather pouch", "travel pouch organizer", "leather wallet"], accept: ["pouch", "wallet", "organizer", "purse", "case", "bag"] },
+  { key: "pouch", label: "a pouch or organizer", match: ["pouch", "tech pouch", "tech kit", "cable organizer", "wallet", "card holder", "toiletry kit", "dopp kit"], queries: ["leather pouch", "travel pouch organizer", "leather wallet"], accept: ["pouch", "wallet", "organizer", "purse", "case", "bag"], reject: ["coin", "coins"] },
   { key: "printer", label: "a printer", match: ["printer", "all in one printer", "supertank", "ecotank", "inkjet", "laser printer", "photo lab", "label maker"], queries: ["office printer", "printer printing paper", "home printer"], accept: ["printer", "printing", "print"] },
   { key: "scanner", label: "a document scanner", match: ["scanner", "document scanner", "photo scanning", "scanning system"], queries: ["document scanner office", "scanner"], accept: ["scanner", "scanning", "scan"] },
   { key: "pillow", label: "a pillow", match: ["pillow", "pillows", "backrest pillow"], queries: ["bed pillows bedroom", "pillow on bed"], accept: ["pillow", "pillows", "cushion"] },
@@ -102,78 +102,3 @@ function competingWords(rule: TypeRule): string[] {
 
 /** Every query the product-type topics can issue (for the test stub). */
 export const PRODUCT_TYPE_QUERIES: string[] = [...new Set(TYPES.flatMap((t) => t.queries))];
-
-/** Words too ambiguous to name a product type when read from free text (a description). */
-const AMBIGUOUS_IN_PROSE = new Set(["watch", "display", "monitor", "phone", "mouse", "light", "beam", "arc", "buds", "fold", "flip", "bottle", "mug", "coffee", "tote", "sling", "spinner", "console", "controller", "tv", "wallet", "drill", "mixer", "pillow", "smoker", "spf", "nas", "galaxy", "pixel", "moto", "crescent", "flask"]);
-
-/** The product type a piece of prose names first (earliest mention), ignoring ambiguous words. */
-function typeNamedFirst(text: string): TypeRule | null {
-  const padded = ` ${tokenize(text).join(" ")} `;
-  let best: { rule: TypeRule; at: number } | null = null;
-  for (const rule of TYPES) {
-    for (const m of rule.match) {
-      if (AMBIGUOUS_IN_PROSE.has(m)) continue;
-      const at = padded.indexOf(` ${tokenize(m).join(" ")} `);
-      if (at >= 0 && (!best || at < best.at)) best = { rule, at };
-    }
-  }
-  return best?.rule ?? null;
-}
-
-const topicOf = (rule: TypeRule): ImageTopic => ({ key: `product-type:${rule.key}`, label: rule.label, queries: rule.queries, accept: rule.accept, competing: competingWords(rule), ...(rule.reject ? { reject: rule.reject } : {}) });
-
-/** A product type named by a category label or breadcrumbs ("Headsets", "Blenders", "flashlights"); plurals are read too. */
-export function typeTopicFromCrumbs(text: string | null | undefined): ImageTopic | null {
-  if (!text?.trim()) return null;
-  const words = tokenize(text.replace(/[-_]/g, " "));
-  const padded = ` ${words.join(" ")} `;
-  const singular = ` ${words.map((w) => (w.length > 3 && w.endsWith("es") && /(ch|sh|x|ss)es$/.test(w) ? w.slice(0, -2) : w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w)).join(" ")} `;
-  const rule = TYPES.find((r) => r.match.some((m) => contains(padded, m) || contains(singular, m)));
-  return rule ? topicOf(rule) : null;
-}
-
-/** The first product type a text names (ambiguous words such as "watch", "phone" or "display" ignored). */
-export function typeTopicFromProse(text: string | null | undefined): ImageTopic | null {
-  if (!text?.trim()) return null;
-  const rule = typeNamedFirst(text.slice(0, 1500));
-  return rule ? topicOf(rule) : null;
-}
-
-/** For a single-product page whose name and title state no type: its subcategory, else its own text. */
-export function productTypeTopicFromContent(input: { subcategorySlug?: string | null; prose?: string | null }): ImageTopic | null {
-  return typeTopicFromCrumbs(input.subcategorySlug) ?? typeTopicFromProse(input.prose);
-}
-
-/** The product type a stored stock photo was searched for (its query is one of that type's queries), or null. */
-export function productTypeTopicForQuery(query: string | null | undefined): ImageTopic | null {
-  const q = query?.trim().toLowerCase();
-  if (!q) return null;
-  const rule = TYPES.find((r) => r.queries.some((x) => x.toLowerCase() === q));
-  return rule ? topicOf(rule) : null;
-}
-
-export type CommerceTopicBasis = "name" | "page-category" | "description" | "category";
-export type CommerceTopic = { topic: ImageTopic; basis: CommerceTopicBasis; imageType: "illustrative-product-type" | "illustrative-category" };
-
-/**
- * The image topic for a commerce product (a deal card), read from what the product's own page states:
- *   1. its name ("EcoTank ET-15000 … Printer" → a printer),
- *   2. the page's own category / breadcrumbs ("Headsets", "Blenders"),
- *   3. the first product type its description names (ambiguous words such as "watch" or "phone" ignored),
- *   4. the brand's category, only when the brand has exactly one (Epson → printers), as a category topic.
- * Null when none of these names a type: the card then shows the neutral category image, never a guess.
- */
-export function commerceProductTopic(input: { name: string; pageCategory?: string | null; breadcrumbs?: string[] | null; description?: string | null; brandCategories?: string[] | null }): CommerceTopic | null {
-  const byName = productTypeTopic({ productName: input.name });
-  if (byName) return { topic: byName, basis: "name", imageType: "illustrative-product-type" };
-  const crumbs = typeTopicFromCrumbs([input.pageCategory ?? "", ...(input.breadcrumbs ?? []).slice(-3)].filter(Boolean).join(" / "));
-  if (crumbs) return { topic: crumbs, basis: "page-category", imageType: "illustrative-product-type" };
-  const prose = typeTopicFromProse(input.description?.slice(0, 400));
-  if (prose) return { topic: prose, basis: "description", imageType: "illustrative-product-type" };
-  const cats = [...new Set(input.brandCategories ?? [])];
-  if (cats.length === 1) {
-    const t = imageTopic({ title: "", productName: "", categorySlug: cats[0] });
-    if (t) return { topic: t, basis: "category", imageType: "illustrative-category" };
-  }
-  return null;
-}

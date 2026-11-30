@@ -1,5 +1,6 @@
 "use client";
 
+import { thumbSrc } from "@/lib/images/public-image-rule";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -9,6 +10,7 @@ import CategoryIcon from "./category-icon";
 import { usePresence } from "./presence";
 import SearchCombobox from "./search-combobox";
 import { displayPrice } from "@/lib/public/display";
+import { shortDate } from "@/lib/util/format";
 import type { NavFeed } from "@/lib/public/queries";
 import { themeStyle } from "@/lib/taxonomy/themes";
 
@@ -25,12 +27,12 @@ export function byDepartment(categories: NavCategory[]) {
   return groups;
 }
 
-// Order: Reviews · Categories (menu) · Deals · Compare · Guides
+// Order: Reviews · Categories (menu) · Deals · Compare · Articles
 const BEFORE: Array<[string, string]> = [["/reviews", "Reviews"]];
 const LINKS: Array<[string, string, boolean?]> = [
   ["/deals", "Deals"],
   ["/compare", "Compare"],
-  ["/guides", "Guides"],
+  ["/guides", "Articles"],
 ];
 
 /** A real price (positive amount, ISO currency), exactly as stored (never rounded up), or null. */
@@ -55,8 +57,9 @@ function MegaPanel({ category, feed, failed }: { category: NavCategory; feed: Na
         <h2>{category.name}</h2>
         <p>{category.blurb}.</p>
         <Link className="btn light small" href={`/category/${category.slug}`}>
-          {feed?.total ? `See all ${feed.total} in ${category.name}` : `Open ${category.name}`}
+          {feed?.total ? `See all ${feed.total} ${feed.total === 1 ? "item" : "items"} in ${category.name}` : `Open ${category.name}`}
         </Link>
+        {feed?.total ? <p className="small">{feed.summary}</p> : null}
         {category.subs.length > 0 && (
           <>
             <h3>Types</h3>
@@ -65,7 +68,7 @@ function MegaPanel({ category, feed, failed }: { category: NavCategory; feed: Na
                 <li key={s.slug}>
                   <Link href={`/category/${category.slug}?sub=${s.slug}`}>
                     {s.name}
-                    {feed?.counts[s.slug] ? <span className="visually-hidden">, {feed.counts[s.slug]} reviews</span> : null}
+                    {feed?.counts[s.slug] ? <span className="visually-hidden">, {feed.counts[s.slug]} {feed.counts[s.slug] === 1 ? "item" : "items"}</span> : null}
                   </Link>
                 </li>
               ))}
@@ -74,7 +77,7 @@ function MegaPanel({ category, feed, failed }: { category: NavCategory; feed: Na
         )}
       </div>
       <div>
-        <h3>Latest reviews</h3>
+        <h3>Latest</h3>
         {loading ? (
           <div className="skeleton" style={{ height: 150, background: "rgba(255,255,255,0.06)" }} />
         ) : feed?.latest.length ? (
@@ -82,7 +85,7 @@ function MegaPanel({ category, feed, failed }: { category: NavCategory; feed: Na
             {feed.latest.map((r) => (
               <li key={r.slug}>
                 <Link href={`/review/${r.slug}`}>
-                  <img src={r.image} alt="" width={76} height={52} loading="lazy" />
+                  <img src={thumbSrc(r.image)} alt="" width={76} height={52} loading="lazy" />
                   <span>
                     <strong>{r.title}</strong>
                   </span>
@@ -91,7 +94,7 @@ function MegaPanel({ category, feed, failed }: { category: NavCategory; feed: Na
             ))}
           </ul>
         ) : (
-          <p className="mega-empty">{failed ? "Couldn’t load the latest reviews. Open the category to see them." : `No ${category.name.toLowerCase()} reviews are published yet.`}</p>
+          <p className="mega-empty">{failed ? "Couldn’t load the latest articles. Open the category to see them." : `No ${category.name.toLowerCase()} reviews or articles are published yet.`}</p>
         )}
         {feed && (feed.trending.length > 0 || feed.guides.length > 0 || feed.deals.length > 0) && (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 16 }}>
@@ -109,7 +112,7 @@ function MegaPanel({ category, feed, failed }: { category: NavCategory; feed: Na
             )}
             {feed.guides.length > 0 && (
               <div>
-                <h3>Buying guides</h3>
+                <h3>Articles</h3>
                 <ul className="mega-links">
                   {feed.guides.map((g) => (
                     <li key={g.slug}>
@@ -129,6 +132,7 @@ function MegaPanel({ category, feed, failed }: { category: NavCategory; feed: Na
                         {d.productName}
                         {money(d.price, d.currency) ? `, ${money(d.price, d.currency)}` : ""}
                         {` at ${d.merchant}`}
+                        {shortDate(d.observedAt) ? `, checked ${shortDate(d.observedAt)}` : ""}
                       </Link>
                     </li>
                   ))}

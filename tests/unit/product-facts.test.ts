@@ -47,7 +47,7 @@ describe("volatility and max age", () => {
   });
 
   it("reads PRODUCT_PRICE_MAX_AGE_HOURS at call time and clamps it", () => {
-    expect(maxAgeMs("HIGH")).toBe(48 * HOUR);
+    expect(maxAgeMs("HIGH")).toBe(192 * HOUR);
     process.env.PRODUCT_PRICE_MAX_AGE_HOURS = "12";
     expect(maxAgeMs("HIGH")).toBe(12 * HOUR);
     process.env.PRODUCT_PRICE_MAX_AGE_HOURS = "0";
@@ -55,7 +55,7 @@ describe("volatility and max age", () => {
     process.env.PRODUCT_PRICE_MAX_AGE_HOURS = "99999";
     expect(maxAgeMs("HIGH")).toBe(720 * HOUR);
     process.env.PRODUCT_PRICE_MAX_AGE_HOURS = "abc";
-    expect(maxAgeMs("HIGH")).toBe(48 * HOUR);
+    expect(maxAgeMs("HIGH")).toBe(192 * HOUR);
     expect(maxAgeMs("MEDIUM")).toBe(30 * DAY);
     expect(maxAgeMs("LOW")).toBe(365 * DAY);
   });
@@ -215,17 +215,17 @@ describe("resolveField", () => {
   });
 
   it("never shows a stale price as current", () => {
-    const old = fact({ field: "price", value: 699.95, unit: "USD", observedAt: ago(3 * DAY) });
-    const older = fact({ field: "price", value: 649.95, unit: "USD", observedAt: ago(10 * DAY) });
+    const old = fact({ field: "price", value: 699.95, unit: "USD", observedAt: ago(9 * DAY) });
+    const older = fact({ field: "price", value: 649.95, unit: "USD", observedAt: ago(30 * DAY) });
     const r = resolveField("price", [older, old], NOW);
     expect(r.status).toBe("STALE");
     expect(r.value).toBeNull();
     expect(r.chosen).toBe(old);
-    expect(r.note).toMatch(/3 days old/);
+    expect(r.note).toMatch(/9 days old/);
   });
 
   it("drops stale facts but resolves from the fresh ones", () => {
-    const old = fact({ field: "price", value: 599.95, unit: "USD", observedAt: ago(3 * DAY), sourceUrl: "https://b.example/p" });
+    const old = fact({ field: "price", value: 599.95, unit: "USD", observedAt: ago(9 * DAY), sourceUrl: "https://b.example/p" });
     const fresh = fact({ field: "price", value: 699.95, unit: "USD", observedAt: ago(2 * HOUR) });
     const r = resolveField("price", [old, fresh], NOW);
     expect(r.status).toBe("SUPPORTED");
@@ -258,7 +258,7 @@ describe("resolveFacts and completeness", () => {
   it("resolves per field and reports gaps", () => {
     const facts: Fact[] = [
       fact({ field: "brand", value: "Breville", source: "MANUFACTURER", sourceUrl: "https://breville.com" }),
-      fact({ field: "price", value: 699.95, unit: "USD", observedAt: ago(5 * DAY) }),
+      fact({ field: "price", value: 699.95, unit: "USD", observedAt: ago(9 * DAY) }),
       fact({ field: "color", value: "Black", sourceUrl: "https://a.example" }),
       fact({ field: "color", value: "Red", sourceUrl: "https://b.example" }),
     ];
@@ -294,7 +294,7 @@ describe("priceTier", () => {
   });
 
   it("returns null for a stale price", () => {
-    expect(priceTier({ ...base, observedAt: ago(3 * DAY) }, NOW)).toBeNull();
+    expect(priceTier({ ...base, observedAt: ago(9 * DAY) }, NOW)).toBeNull();
     expect(priceTier({ ...base, observedAt: null }, NOW)).toBeNull();
   });
 

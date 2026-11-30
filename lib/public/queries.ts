@@ -1,11 +1,20 @@
+import { COMPUTER_CATEGORIES, filed, notAComputer } from "@/lib/taxonomy/definitions";
+import { categoryIs, productCategoryIs } from "./filed";
 import type { ContentKind, Prisma } from "@prisma/client";
 import { cache } from "react";
 import { db } from "@/lib/db";
-import { publicImageUrl, relevantImage } from "@/lib/pipeline/images";
+import { evidencedIntents, evidencedPlatforms } from "./platforms";
+import { categoryPhotoFits, publicImageUrl, relevantImage } from "@/lib/pipeline/images";
+import { currentProductData, type ProductData } from "@/lib/pipeline/render-model";
+import { isProductPageKind, noProductPhotoAlt } from "@/lib/images/public-image-rule";
+import { categoryFallbackPhoto, categoryPhotoSrc } from "./category-images";
 import { entityKey } from "@/lib/entities/resolve";
 import { CATEGORIES } from "@/lib/taxonomy/definitions";
-import { publishedFreshOffers } from "./offers";
-import { categoryFallbackPhoto, categoryPhotoSrc } from "./category-images";
+import { countSummary, publishedCounts } from "./counts";
+import { asShown, kindsWhere } from "./content-kind";
+import { publishedFreshOffers, reviewedPriceStats } from "./offers";
+import { comparableSet, compareSelect, toCompareCandidate } from "./compare";
+import { dedupeBy, nameSellerKey, parseQuery, rankItems, termVariants, type ProductType, type RankItem, inferTypes, type ItemType } from "./rank";
 
 /** Public read models. Only PUBLISHED reviews are ever returned. */
 
@@ -13,10 +22,10 @@ export const BRAND_PAGE_MIN_REVIEWS = 2;
 export const TRENDING_MIN_VIEWS = 5;
 
 /**
- * "Latest" means latest from the source: order by the source's publication date, then by when
- * we published. Old reviews ingested today never jump ahead of genuinely new ones.
+ * "Latest" is the date the cards show (lib/public/source-attribution.ts: when Made4Buyers published
+ * it), newest first, so a latest list is never out of order with its own dates.
  */
-export const LATEST_FIRST = [{ sourcePublishedAt: { sort: "desc", nulls: "last" } }, { publishedAt: "desc" }, { id: "asc" }] satisfies Prisma.NormalizedReviewOrderByWithRelationInput[];
+export const LATEST_FIRST = [{ publishedAt: { sort: "desc", nulls: "last" } }, { id: "asc" }] satisfies Prisma.NormalizedReviewOrderByWithRelationInput[];
 
 export const cardSelect = {
   id: true,
@@ -37,6 +46,7 @@ export const cardSelect = {
   author: true,
   generationMeta: true,
   entities: { select: { source: true } },
+  contentEntities: { where: { role: "PRIMARY" }, take: 1, select: { role: true } },
   images: { where: { isPrimary: true }, take: 1, select: { sourceType: true, sourceUrl: true, cdnUrl: true, licenseState: true, width: true, height: true, altText: true, enrichmentStatus: true, subject: true, searchQuery: true, imageType: true, attribution: true, attributionUrl: true } },
 } satisfies Prisma.NormalizedReviewSelect;
 
@@ -44,9 +54,9 @@ export type ReviewCard = Prisma.NormalizedReviewGetPayload<{ select: typeof card
 
 export type CardImage = {
   url: string;
-  /** True only when nothing but our placeholder graphic is left (no stored image, no category photo). */
+  /** True when our placeholder graphic is shown. */
   isFallback: boolean;
-  /** Not the exact product (a Pexels photo of its type or category): shown with the "Representative photo" note. */
+  /** An editorial article's topic photo (Pexels), never a single product's: shown with the "Representative photo" note. */
   representative: boolean;
   /** @deprecated alias of `representative`. */
   illustrative: boolean;
@@ -59,49 +69,57 @@ export type CardImage = {
   alternates: string[];
 };
 
+type CardImageRow = Pick<ReviewCard, "images" | "productName" | "canonicalTitle" | "categorySlug" | "subcategorySlug" | "kind"> & { contentEntities?: Array<{ role: string }> };
+
+/** A review, or anything linked to one primary product: it shows only that product's own photo. */
+const isSingleProduct = (r: CardImageRow) => (r.kind ?? "REVIEW") === "REVIEW" || Boolean(r.contentEntities?.some((c) => c.role === "PRIMARY"));
+const imageContext = (r: CardImageRow & { brand?: string | null }) => ({ productName: r.productName, brand: r.brand, title: r.canonicalTitle, categorySlug: r.categorySlug, subcategorySlug: r.subcategorySlug, singleProduct: isSingleProduct(r) });
+
 /** The stored image a card shows (sync, no category photo): see resolveCardImage for the full chain. */
-export function cardImage(r: Pick<ReviewCard, "images" | "productName" | "canonicalTitle" | "categorySlug" | "subcategorySlug" | "kind">): CardImage {
-  // Same display guard as the review page: only relevant images.
-  const asset = relevantImage(r.images[0], { productName: r.productName, title: r.canonicalTitle, categorySlug: r.categorySlug, subcategorySlug: r.subcategorySlug, singleProduct: r.kind === "REVIEW" });
+export function cardImage(r: CardImageRow): CardImage {
+  // Same display guard as the review page.
+  const asset = relevantImage(r.images[0], imageContext(r));
+  const productPage = isProductPageKind(r.kind);
   const pub = publicImageUrl(asset, r.categorySlug);
   const a = asset as (ReviewCard["images"][number] & { attribution?: string | null; attributionUrl?: string | null }) | null | undefined;
-  // A stock photo on a single-product card carries the small "Representative photo" note, so it is never read as the product itself.
-  const representative = !pub.isFallback && r.kind === "REVIEW" && a?.subject === "ILLUSTRATIVE";
-  return { ...pub, representative, illustrative: representative, credit: !pub.isFallback && a?.sourceType === "ENRICHMENT_SERVICE" ? (a.attribution ?? null) : null, creditUrl: !pub.isFallback && a?.sourceType === "ENRICHMENT_SERVICE" ? (a.attributionUrl ?? null) : null, alt: !pub.isFallback ? (a?.altText ?? "") : "", alternates: [] };
+  // A stock photo (editorial content only) carries the small "Representative photo" note and its credit.
+  const representative = !pub.isFallback && a?.subject === "ILLUSTRATIVE";
+  return { ...pub, representative, illustrative: representative, credit: !pub.isFallback && a?.sourceType === "ENRICHMENT_SERVICE" ? (a.attribution ?? null) : null, creditUrl: !pub.isFallback && a?.sourceType === "ENRICHMENT_SERVICE" ? (a.attributionUrl ?? null) : null, alt: !pub.isFallback ? (a?.altText ?? "") : productPage ? noProductPhotoAlt(r.productName) : "", alternates: [] };
 }
 
 /**
- * The image a card / hero shows, by priority: its stored image (exact product photo, else a
- * representative Pexels photo), else the category's licensed Pexels photo ("Representative photo",
- * credited); our placeholder graphic only when neither exists. The category photo is also the
- * browser-side alternate when the stored image fails to load.
+ * The image a card shows. A single product: its own verified photo, else the placeholder (no stand-in,
+ * also not when the photo fails to load). Editorial content: its stored image, else the category's
+ * licensed Pexels photo when it is on topic ("Representative photo", credited), else the placeholder.
  */
-export async function resolveCardImage(r: Parameters<typeof cardImage>[0]): Promise<CardImage> {
+export async function resolveCardImage(r: CardImageRow): Promise<CardImage> {
   const img = cardImage(r);
+  if (isSingleProduct(r)) return img;
   const photo = await categoryFallbackPhoto(r.categorySlug).catch(() => null);
-  if (!photo) return img;
+  if (!photo || !categoryPhotoFits(photo.alt, imageContext(r))) return img;
   const src = categoryPhotoSrc(photo);
   if (!img.isFallback) return { ...img, alternates: src !== img.url ? [src] : [] };
   return { url: src, isFallback: false, representative: true, illustrative: true, credit: `Photo by ${photo.photographer} on Pexels`, creditUrl: photo.pexelsUrl, alt: photo.alt, alternates: [] };
 }
 
 export const categoryCounts = cache(async () => {
-  const rows = await db.normalizedReview.groupBy({ by: ["categorySlug"], where: { status: "PUBLISHED", categorySlug: { not: null } }, _count: { _all: true } });
-  const counts = new Map(rows.map((r) => [r.categorySlug!, r._count._all]));
-  return CATEGORIES.map((c) => ({ slug: c.slug, name: c.name, description: c.description, count: counts.get(c.slug) ?? 0 }));
+  const counts = await publishedCounts();
+  // `count` is every published article of any kind; `reviews`, `comparisons` and `guides` split it.
+  return CATEGORIES.map((c) => ({ slug: c.slug, name: c.name, description: c.description, ...counts.of(c.slug), count: counts.of(c.slug).total }));
 });
 
 export async function latestReviews(take = 9) {
-  return db.normalizedReview.findMany({ where: { status: "PUBLISHED" }, orderBy: LATEST_FIRST, take, select: cardSelect });
+  return (await db.normalizedReview.findMany({ where: { status: "PUBLISHED" }, orderBy: LATEST_FIRST, take, select: cardSelect })).map(asShown);
 }
 
 /** Related reviews: same subcategory first, then same category, then same brand. Deterministic order. */
-export async function relatedReviews(review: { id: string; categorySlug: string | null; subcategorySlug: string | null; brandSlug: string | null }, take = 4) {
+export async function relatedReviews(stored: { id: string; categorySlug: string | null; subcategorySlug: string | null; brandSlug: string | null; productName?: string }, take = 4) {
+  const review = filed(stored);
   const out: ReviewCard[] = [];
   const seen = new Set([review.id]);
   const tiers: Prisma.NormalizedReviewWhereInput[] = [];
-  if (review.subcategorySlug) tiers.push({ subcategorySlug: review.subcategorySlug });
-  if (review.categorySlug) tiers.push({ categorySlug: review.categorySlug });
+  if (review.subcategorySlug) tiers.push({ ...(review.categorySlug ? categoryIs(review.categorySlug) : {}), subcategorySlug: review.subcategorySlug });
+  if (review.categorySlug) tiers.push(categoryIs(review.categorySlug));
   if (review.brandSlug) tiers.push({ brandSlug: review.brandSlug });
   // Tiers load in parallel; taking `take` (+ overlap) from each keeps the tier-priority result identical.
   const results = await Promise.all(tiers.map((where, i) => db.normalizedReview.findMany({ where: { status: "PUBLISHED", id: { not: review.id }, ...where }, orderBy: LATEST_FIRST, take: take * (i + 1), select: cardSelect })));
@@ -110,7 +128,7 @@ export async function relatedReviews(review: { id: string; categorySlug: string 
       if (out.length >= take) return out;
       if (seen.has(r.id)) continue;
       seen.add(r.id);
-      out.push(r);
+      out.push(asShown(r));
     }
   return out;
 }
@@ -134,46 +152,120 @@ export function kindsFor(type?: SearchKind | null): ContentKind[] | undefined {
   return type === "GUIDE" ? ["BUYING_GUIDE", "AI_GUIDE"] : [type];
 }
 
-export async function searchReviews(q: string, take = 30, opts: { type?: SearchKind | null } = {}) {
-  const terms = q.split(/\s+/).filter((t) => t.length >= 2).slice(0, 6);
-  if (!terms.length) return [];
-  const kinds = kindsFor(opts.type);
-  const categorySlugs = CATEGORIES.filter((c) => terms.some((t) => c.name.toLowerCase().includes(t.toLowerCase()) || c.aliases.includes(t.toLowerCase()))).map((c) => c.slug);
-  const rows = await db.normalizedReview.findMany({
-    where: {
-      status: "PUBLISHED",
-      ...(kinds ? { kind: { in: kinds } } : {}),
-      AND: terms.map((t) => ({
-        OR: [
-          // Products and services the content covers, including their aliases ("Nord VPN").
-          { contentEntities: { some: { entity: { OR: [{ name: { contains: t, mode: "insensitive" as const } }, { aliasKeys: { has: entityKey(t) } }, { matchKey: entityKey(t) }] } } } },
-          { canonicalTitle: { contains: t, mode: "insensitive" as const } },
-          { productName: { contains: t, mode: "insensitive" as const } },
-          { brand: { contains: t, mode: "insensitive" as const } },
-          { summary: { contains: t, mode: "insensitive" as const } },
-          ...(categorySlugs.length ? [{ categorySlug: { in: categorySlugs } }] : []),
-        ],
-      })),
-    },
-    orderBy: LATEST_FIRST,
-    take: 100,
-    select: cardSelect,
+/** Reviews filed under the type a query names (and those of the category with no subcategory, whose type is unknown). */
+function typeFilings<W>(type: ProductType, filing: (category: string) => W) {
+  return type.targets.map((t) => {
+    const subs = t.subs?.filter((s): s is string => s !== null);
+    return { ...filing(t.category), ...(subs ? { OR: [{ subcategorySlug: { in: subs } }, { subcategorySlug: null }] } : {}) };
   });
-  // Rank: product/brand hits above title hits above summary-only hits.
-  const lower = terms.map((t) => t.toLowerCase());
-  const score = (r: ReviewCard) =>
-    lower.reduce((n, t) => n + (r.productName.toLowerCase().includes(t) ? 4 : 0) + ((r.brand ?? "").toLowerCase().includes(t) ? 3 : 0) + (r.canonicalTitle.toLowerCase().includes(t) ? 2 : 0) + (r.summary.toLowerCase().includes(t) ? 1 : 0), 0);
-  return rows.sort((a, b) => score(b) - score(a)).slice(0, take);
+}
+
+const contains = (value: string) => ({ contains: value, mode: "insensitive" as const });
+
+/** Where a review names a term: its title, product, brand, or a product it is about (aliases included, "Nord VPN"). */
+function namedIn(term: string): Prisma.NormalizedReviewWhereInput[] {
+  return [
+    { contentEntities: { some: { role: { in: ["PRIMARY", "COMPARED"] }, entity: { OR: [...termVariants(term).map((v) => ({ name: contains(v) })), { aliasKeys: { has: entityKey(term) } }, { matchKey: entityKey(term) }] } } } },
+    ...termVariants(term).flatMap((v) => [{ canonicalTitle: contains(v) }, { productName: contains(v) }, { brand: contains(v) }]),
+  ];
+}
+
+const searchSelect = {
+  ...cardSelect,
+  entities: { select: { source: true, modelNumber: true } },
+  contentEntities: { orderBy: { position: "asc" }, select: { role: true, productEntityId: true, entity: { select: { name: true, aliases: true, factSummary: true } } } },
+} satisfies Prisma.NormalizedReviewSelect;
+type SearchRow = Prisma.NormalizedReviewGetPayload<{ select: typeof searchSelect }>;
+
+const NOT_ATTRIBUTES = new Set(["price", "listPrice", "currency", "availability", "retailer", "retailerUrl", "officialUrl"]);
+
+/** The verified, current values of a product's stored facts, as searchable text. */
+function verifiedAttributes(summary: unknown): string[] {
+  const fields = (summary as { fields?: ProductData["fields"] } | null)?.fields;
+  if (!fields) return [];
+  const current = currentProductData({ fields, priceTier: null, platform: null });
+  return Object.entries(current?.fields ?? {}).flatMap(([k, f]) => (!NOT_ATTRIBUTES.has(k) && (f.status === "VERIFIED" || f.status === "SUPPORTED") && f.value != null ? [Array.isArray(f.value) ? f.value.join(" ") : String(f.value)] : []));
+}
+
+/** The filing search ranks by. A name that says "accessory" overrides a computer filing ("Laptop Stand" filed under laptops). */
+function shownTypes(name: string, brand: string | null, category: string | null | undefined, sub: string | null | undefined): ItemType[] {
+  const named = category && COMPUTER_CATEGORIES.has(category) ? inferTypes(name, null, null, brand) : [];
+  return named.length && named.every((t) => !COMPUTER_CATEGORIES.has(t.category!)) ? named : [{ category, sub }];
+}
+
+function searchItem(r: SearchRow): RankItem {
+  const subjects = r.contentEntities.filter((c) => c.role === "PRIMARY" || c.role === "COMPARED");
+  return {
+    name: r.productName,
+    brand: r.brand,
+    model: r.entities?.modelNumber,
+    title: r.canonicalTitle,
+    aliases: subjects.flatMap((c) => [c.entity.name, ...c.entity.aliases]),
+    attributes: subjects.filter((c) => c.role === "PRIMARY").flatMap((c) => verifiedAttributes(c.entity.factSummary)),
+    description: [r.summary, ...r.contentEntities.map((c) => c.entity.name)].join(" "),
+    // A bag with no shown filing is still known not to be a computer: it never answers "laptops".
+    types: shownTypes(r.productName, r.brand, filed(r).categorySlug ?? (notAComputer(r.productName, r.brand) ? "carried-goods" : null), filed(r).subcategorySlug),
+  };
+}
+
+/** LATEST_FIRST, for rows merged from several queries. */
+function latestOrder(a: SearchRow, b: SearchRow): number {
+  return (b.publishedAt?.getTime() ?? 0) - (a.publishedAt?.getTime() ?? 0) || a.id.localeCompare(b.id);
+}
+
+/** One review per product; guides and comparisons are each their own content. */
+function productKey(r: SearchRow): string {
+  if (r.kind !== "REVIEW") return r.id;
+  return r.contentEntities.find((c) => c.role === "PRIMARY")?.productEntityId ?? nameSellerKey(r.productName, r.source);
+}
+
+/**
+ * Published content for a query, ranked (lib/public/rank.ts). `related`: items of another product
+ * type that only mention the query in their summary, returned only when there is no real result.
+ */
+export async function searchReviewsRanked(q: string, take = 30, opts: { type?: SearchKind | null } = {}): Promise<{ rows: ReviewCard[]; related: ReviewCard[] }> {
+  const parsed = parseQuery(q);
+  if (!parsed.terms.length) return { rows: [], related: [] };
+  const kinds = kindsFor(opts.type);
+  const base: Prisma.NormalizedReviewWhereInput = { status: "PUBLISHED", ...(kinds ? { AND: [await kindsWhere(kinds)] } : {}) };
+  const { type } = parsed;
+  const typed = (term: string) => (type?.terms.includes(term) ? typeFilings(type, categoryIs) : []);
+  const find = (where: Prisma.NormalizedReviewWhereInput, limit: number) => db.normalizedReview.findMany({ where: { AND: [base, where] }, orderBy: LATEST_FIRST, take: limit, select: searchSelect });
+  // Name and type matches are fetched on their own, so newer summary mentions can never push them past a limit.
+  const found = await Promise.all([
+    find({ AND: parsed.terms.map((t) => ({ OR: [...namedIn(t), ...typed(t)] })) }, 300),
+    type ? find({ OR: typeFilings(type, categoryIs) }, 500) : Promise.resolve([]),
+    find({ AND: parsed.terms.map((t) => ({ OR: [...namedIn(t), ...typed(t), ...termVariants(t).map((v) => ({ summary: contains(v) }))] })) }, 100),
+  ]);
+  const merged = [...new Map(found.flat().map((r) => [r.id, asShown(r)])).values()].sort(latestOrder);
+  const ranked = rankItems(parsed, merged, searchItem);
+  const cards = (rows: SearchRow[]): ReviewCard[] =>
+    dedupeBy(rows, productKey)
+      .slice(0, take)
+      // Only the card's own columns go on (the data cache stores them).
+      .map((r) => {
+        const primary = r.contentEntities.filter((c) => c.role === "PRIMARY").slice(0, 1).map((c) => ({ role: c.role }));
+        return { ...r, entities: r.entities && { source: r.entities.source }, contentEntities: primary };
+      });
+  // A search for a computer or phone ("laptop"): a bag carrying the word in its name is related, never a result.
+  const askedDevice = Boolean(parsed.type?.targets.some((t) => t.category && COMPUTER_CATEGORIES.has(t.category))) && parsed.terms.every((t) => parsed.type!.terms.includes(t));
+  const carried = (r: SearchRow) => askedDevice && notAComputer(r.productName, r.brand);
+  const rows = cards(ranked.main.filter((r) => !carried(r)));
+  return { rows, related: rows.length ? [] : cards([...ranked.main.filter(carried), ...ranked.related]) };
+}
+
+export async function searchReviews(q: string, take = 30, opts: { type?: SearchKind | null } = {}) {
+  return (await searchReviewsRanked(q, take, opts)).rows;
 }
 
 export async function publishedReviews(page: number, pageSize = 24, type?: SearchKind | null) {
   const kinds = kindsFor(type);
-  const where = { status: "PUBLISHED", ...(kinds ? { kind: { in: kinds } } : {}) } satisfies Prisma.NormalizedReviewWhereInput;
+  const where: Prisma.NormalizedReviewWhereInput = { status: "PUBLISHED", ...(kinds ? { AND: [await kindsWhere(kinds)] } : {}) };
   const [total, rows] = await Promise.all([
     db.normalizedReview.count({ where }),
     db.normalizedReview.findMany({ where, orderBy: LATEST_FIRST, skip: (page - 1) * pageSize, take: pageSize, select: cardSelect }),
   ]);
-  return { total, rows, pages: Math.max(1, Math.ceil(total / pageSize)) };
+  return { total, rows: rows.map(asShown), pages: Math.max(1, Math.ceil(total / pageSize)) };
 }
 
 /**
@@ -193,7 +285,7 @@ export async function trendingReviews(days = 7, take = 6) {
   if (!ranked.length) return [];
   const reviews = await db.normalizedReview.findMany({ where: { status: "PUBLISHED", slug: { in: ranked.map((r) => r.slug) } }, select: cardSelect });
   const bySlug = new Map(reviews.map((r) => [r.slug, r]));
-  return ranked.flatMap((r) => (bySlug.has(r.slug) ? [{ review: bySlug.get(r.slug)!, views: r.views }] : [])).slice(0, take);
+  return ranked.flatMap((r) => (bySlug.has(r.slug) ? [{ review: asShown(filed(bySlug.get(r.slug)!)), views: r.views }] : [])).slice(0, take);
 }
 
 export type Suggestion = { slug: string; title: string; productName: string; brand: string | null; categorySlug: string | null; image: string; kind: "REVIEW" | "AI_GUIDE" | "COMPARISON" | "BUYING_GUIDE" };
@@ -201,21 +293,22 @@ export type Suggestion = { slug: string; title: string; productName: string; bra
 /** Instant search suggestions (published reviews only). */
 export async function suggest(q: string, take = 6): Promise<Suggestion[]> {
   const rows = await searchReviews(q, take);
-  return rows.map((r) => ({ slug: r.slug, title: r.canonicalTitle, productName: r.productName, brand: r.brand, categorySlug: r.categorySlug, image: cardImage(r).url, kind: r.kind }));
+  return rows.map(filed).map((r) => ({ slug: r.slug, title: r.canonicalTitle, productName: r.productName, brand: r.brand, categorySlug: r.categorySlug, image: cardImage(r).url, kind: r.kind }));
 }
 
 export const publishedGuides = cache(async (page = 1, pageSize = 24) => {
   // Source buying guides and our AI-assisted guides (each labelled on its card).
-  const where = { status: "PUBLISHED", kind: { in: ["AI_GUIDE", "BUYING_GUIDE"] } } satisfies Prisma.NormalizedReviewWhereInput;
+  const where: Prisma.NormalizedReviewWhereInput = { status: "PUBLISHED", AND: [await kindsWhere(["AI_GUIDE", "BUYING_GUIDE"])] };
   const [total, rows] = await Promise.all([
     db.normalizedReview.count({ where }),
     db.normalizedReview.findMany({ where, orderBy: LATEST_FIRST, skip: (page - 1) * pageSize, take: pageSize, select: cardSelect }),
   ]);
-  return { total, rows, pages: Math.max(1, Math.ceil(total / pageSize)) };
+  return { total, rows: rows.map(asShown), pages: Math.max(1, Math.ceil(total / pageSize)) };
 });
 
 export async function latestByKind(kind: ContentKind | ContentKind[], take = 6, categorySlug?: string) {
-  return db.normalizedReview.findMany({ where: { status: "PUBLISHED", kind: { in: Array.isArray(kind) ? kind : [kind] }, ...(categorySlug ? { categorySlug } : {}) }, orderBy: LATEST_FIRST, take, select: cardSelect });
+  const rows = await db.normalizedReview.findMany({ where: { status: "PUBLISHED", AND: [await kindsWhere(Array.isArray(kind) ? kind : [kind])], ...(categorySlug ? categoryIs(categorySlug) : {}) }, orderBy: LATEST_FIRST, take, select: cardSelect });
+  return rows.map((r) => asShown(filed(r)));
 }
 
 /** One row per published review with a fresh commerce offer (its best fresh price). */
@@ -244,7 +337,7 @@ export async function freshDealRows({ categorySlug, merchant, q, take = 60 }: { 
   const offers = (await publishedFreshOffers({ categorySlug })).filter((o) => !merchant || o.seller === merchant);
   if (!offers.length) return [];
   const cards = await db.normalizedReview.findMany({ where: { id: { in: offers.map((o) => o.review.id) }, status: "PUBLISHED" }, select: cardSelect });
-  const byId = new Map(cards.map((c) => [c.id, c]));
+  const byId = new Map(cards.map((c) => [c.id, asShown(c)]));
   const rows: DealRow[] = [];
   for (const o of offers) {
     const card = byId.get(o.review.id);
@@ -270,7 +363,7 @@ export async function dealMerchants() {
  */
 export async function lapsedOffers(take = 12, categorySlug?: string) {
   return db.normalizedReview.findMany({
-    where: { status: "PUBLISHED", kind: "REVIEW", dealStatus: "STALE", ...(categorySlug ? { categorySlug } : {}) },
+    where: { status: "PUBLISHED", AND: [await kindsWhere(["REVIEW"])], dealStatus: "STALE", ...(categorySlug ? categoryIs(categorySlug) : {}) },
     orderBy: [{ dealCheckedAt: "desc" }, { id: "asc" }],
     take,
     select: { ...cardSelect, dealCheckedAt: true },
@@ -280,10 +373,17 @@ export async function lapsedOffers(take = 12, categorySlug?: string) {
 /** Real facet values for a set of published reviews, with counts. */
 export async function facetCounts(where: Prisma.NormalizedReviewWhereInput) {
   const [tags, brands, subs] = await Promise.all([
-    db.reviewCategoryAssignment.groupBy({ by: ["categoryTagId", "tagType"], where: { active: true, tagType: { in: ["INTENT", "PLATFORM", "PRICE_TIER"] }, review: { status: "PUBLISHED", ...where } }, _count: { _all: true } }),
+    db.reviewCategoryAssignment.groupBy({ by: ["categoryTagId", "tagType"], where: { active: true, tagType: "PRICE_TIER", review: { status: "PUBLISHED", ...where } }, _count: { _all: true } }),
     db.normalizedReview.groupBy({ by: ["brandSlug", "brand"], where: { status: "PUBLISHED", brandSlug: { not: null }, ...where }, _count: { _all: true } }),
     db.normalizedReview.groupBy({ by: ["subcategorySlug"], where: { status: "PUBLISHED", subcategorySlug: { not: null }, ...where }, _count: { _all: true } }),
   ]);
+  // Platforms and use cases are counted only where they may still be shown (lib/public/platforms.ts).
+  const [shownPlatforms, shownIntents] = await Promise.all([evidencedPlatforms(where), evidencedIntents(where)]);
+  for (const [tagType, shown] of [["PLATFORM", shownPlatforms], ["INTENT", shownIntents]] as const) {
+    const n = new Map<string, number>();
+    for (const a of shown) n.set(a.categoryTagId, (n.get(a.categoryTagId) ?? 0) + 1);
+    tags.push(...[...n].map(([categoryTagId, count]) => ({ categoryTagId, tagType, _count: { _all: count } })));
+  }
   const tagRows = tags.length ? await db.categoryTag.findMany({ where: { id: { in: tags.map((t) => t.categoryTagId) } }, select: { id: true, slug: true, name: true, sortOrder: true } }) : [];
   const byId = new Map(tagRows.map((t) => [t.id, t]));
   const of = (type: "INTENT" | "PLATFORM" | "PRICE_TIER") =>
@@ -296,7 +396,8 @@ export async function facetCounts(where: Prisma.NormalizedReviewWhereInput) {
     intent: of("INTENT"),
     platform: of("PLATFORM"),
     tier: of("PRICE_TIER"),
-    brand: brands.map((b) => ({ slug: b.brandSlug!, name: b.brand ?? b.brandSlug!, count: b._count._all })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
+    // One entry per brand slug: two spellings of a name are one filter, so its count is what the filter lists.
+    brand: [...brands.sort((a, b) => b._count._all - a._count._all).reduce((m, b) => m.set(b.brandSlug!, { slug: b.brandSlug!, name: m.get(b.brandSlug!)?.name ?? b.brand ?? b.brandSlug!, count: (m.get(b.brandSlug!)?.count ?? 0) + b._count._all }), new Map<string, { slug: string; name: string; count: number }>()).values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
     sub: subs.map((s) => ({ slug: s.subcategorySlug!, count: s._count._all })),
   };
 }
@@ -305,49 +406,61 @@ export type NavFeed = {
   category: string;
   latest: Array<{ slug: string; title: string; image: string }>;
   guides: Array<{ slug: string; title: string }>;
-  deals: Array<{ slug: string; productName: string; merchant: string; price: number | null; currency: string | null }>;
+  deals: Array<{ slug: string; productName: string; merchant: string; price: number | null; currency: string | null; observedAt: string }>;
   trending: Array<{ slug: string; title: string; views: number }>;
   counts: Record<string, number>;
   total: number;
+  /** The total split by kind, e.g. "0 reviews, 2 articles". */
+  summary: string;
 };
 
 /** Mega-menu feed for one category: everything is real published data (may be empty). */
 export async function navFeed(categorySlug: string): Promise<NavFeed> {
-  const [latest, guides, deals, trending, subs] = await Promise.all([
-    latestByKind("REVIEW", 3, categorySlug),
-    latestByKind("AI_GUIDE", 3, categorySlug),
+  const [latest, guides, deals, trending, subs, kinds] = await Promise.all([
+    latestByKind(["REVIEW", "AI_GUIDE", "BUYING_GUIDE"], 3, categorySlug),
+    latestByKind(["AI_GUIDE", "BUYING_GUIDE"], 3, categorySlug),
     freshDealRows({ categorySlug, take: 3 }),
     trendingReviews(7, 30),
-    db.normalizedReview.groupBy({ by: ["subcategorySlug"], where: { status: "PUBLISHED", categorySlug }, _count: { _all: true } }),
+    db.normalizedReview.groupBy({ by: ["subcategorySlug"], where: { status: "PUBLISHED", ...categoryIs(categorySlug) }, _count: { _all: true } }),
+    publishedCounts(),
   ]);
   const counts: Record<string, number> = {};
-  let total = 0;
-  for (const s of subs) {
-    total += s._count._all;
-    if (s.subcategorySlug) counts[s.subcategorySlug] = s._count._all;
-  }
+  for (const s of subs) if (s.subcategorySlug) counts[s.subcategorySlug] = s._count._all;
+  const here = kinds.of(categorySlug);
+  const total = here.total;
   return {
+    summary: countSummary(here),
     category: categorySlug,
-    latest: latest.map((r) => ({ slug: r.slug, title: r.productName, image: cardImage(r).url })),
-    guides: guides.map((r) => ({ slug: r.slug, title: r.canonicalTitle })),
-    deals: deals.map((d) => ({ slug: d.review.slug, productName: d.review.productName, merchant: d.seller, price: d.price, currency: d.currency })),
+    latest: latest.map((r) => ({ slug: r.slug, title: r.kind === "REVIEW" ? r.productName : r.canonicalTitle, image: cardImage(r).url })),
+    guides: guides.filter((g) => !latest.some((r) => r.id === g.id)).map((r) => ({ slug: r.slug, title: r.canonicalTitle })),
+    deals: deals.map((d) => ({ slug: d.review.slug, productName: d.review.productName, merchant: d.seller, price: d.price, currency: d.currency, observedAt: new Date(d.observedAt).toISOString() })),
     trending: trending.filter((t) => t.review.categorySlug === categorySlug).slice(0, 3).map((t) => ({ slug: t.review.slug, title: t.review.productName, views: t.views })),
     counts,
     total,
   };
 }
 
-/** Products/services with published content whose name or alias matches the query. */
+/** Products/services with published content that match the query (name, brand, alias or product type), best first. */
 export async function searchProducts(q: string, take = 8) {
-  const term = q.trim();
-  if (term.length < 2) return [];
-  const key = entityKey(term);
-  return db.productEntity.findMany({
-    where: { content: { some: { review: { status: "PUBLISHED" } } }, OR: [{ name: { contains: term, mode: "insensitive" } }, { matchKey: key }, { aliasKeys: { has: key } }, { brand: { contains: term, mode: "insensitive" } }] },
-    orderBy: { name: "asc" },
-    take,
-    select: { slug: true, name: true, brand: true, categorySlug: true, _count: { select: { content: { where: { review: { status: "PUBLISHED" } } } } } },
-  });
+  const parsed = parseQuery(q);
+  if (!parsed.terms.length) return [];
+  const { type } = parsed;
+  const published: Prisma.ProductEntityWhereInput = { content: { some: { review: { status: "PUBLISHED" } } } };
+  const key = entityKey(q.trim());
+  const find = (where: Prisma.ProductEntityWhereInput) =>
+    db.productEntity.findMany({
+      where: { AND: [published, where] },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+      take: 500,
+      select: { id: true, slug: true, name: true, brand: true, aliases: true, categorySlug: true, subcategorySlug: true, factSummary: true, _count: { select: { content: { where: { review: { status: "PUBLISHED" } } } } } },
+    });
+  const found = await Promise.all([
+    find({ OR: [{ matchKey: key }, { aliasKeys: { has: key } }, { AND: parsed.terms.map((t) => ({ OR: [...termVariants(t).flatMap((v) => [{ name: contains(v) }, { brand: contains(v) }]), { matchKey: entityKey(t) }, { aliasKeys: { has: entityKey(t) } }, ...(type?.terms.includes(t) ? typeFilings(type, productCategoryIs) : [])] })) }] }),
+    type ? find({ OR: typeFilings(type, productCategoryIs) }) : Promise.resolve([]),
+  ]);
+  const merged = [...new Map(found.flat().map((p) => [p.id, p])).values()].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  const ranked = rankItems(parsed, merged, (p) => ({ name: p.name, brand: p.brand, aliases: p.aliases, attributes: verifiedAttributes(p.factSummary), types: shownTypes(p.name, p.brand, filed(p).categorySlug, p.subcategorySlug) }));
+  return ranked.main.slice(0, take).map(filed).map(({ slug, name, brand, categorySlug, _count }) => ({ slug, name, brand, categorySlug, _count }));
 }
 
 function editDistance(a: string, b: string): number {
@@ -401,7 +514,7 @@ export async function searchGroups(q: string): Promise<SearchGroups> {
   const term = q.trim().toLowerCase();
   const [rows, fresh] = await Promise.all([searchReviews(q, 24), publishedFreshOffers()]);
   const priced = new Set(fresh.map((o) => o.review.id));
-  const toS = (r: ReviewCard): Suggestion => ({ slug: r.slug, title: r.canonicalTitle, productName: r.productName, brand: r.brand, categorySlug: r.categorySlug, image: cardImage(r).url, kind: r.kind });
+  const toS = (row: ReviewCard, r = filed(row)): Suggestion => ({ slug: r.slug, title: r.canonicalTitle, productName: r.productName, brand: r.brand, categorySlug: r.categorySlug, image: cardImage(r).url, kind: r.kind });
   const categories: SearchGroups["categories"] = [];
   for (const c of CATEGORIES) {
     if (c.name.toLowerCase().includes(term) || c.aliases.some((a) => a.includes(term))) categories.push({ slug: c.slug, name: c.name, href: `/category/${c.slug}`, parent: null });
@@ -416,70 +529,57 @@ export async function searchGroups(q: string): Promise<SearchGroups> {
     brandCounts.set(key, cur);
   }
   const eligible = new Set(brandCounts.size ? (await eligibleBrands()).map((b) => b.slug) : []);
+  // A brand's number is everything published under it (what its page lists), not how many search rows named it.
+  const slugs = [...brandCounts.values()].flatMap((b) => b.slug ?? []);
+  const totals = slugs.length ? await db.normalizedReview.groupBy({ by: ["brandSlug"], where: { status: "PUBLISHED", brandSlug: { in: slugs } }, _count: { _all: true } }) : [];
+  for (const b of brandCounts.values()) b.count = totals.find((t) => t.brandSlug === b.slug)?._count._all ?? b.count;
   // A brand page exists only for brands with enough reviews; otherwise search for the brand.
   const brands = [...brandCounts.values()].slice(0, 3).map((b) => ({ name: b.name, count: b.count, href: b.slug && eligible.has(b.slug) ? `/brand/${b.slug}` : `/search?q=${encodeURIComponent(b.name)}` }));
   const products = await searchProducts(q, 4);
   return {
-    reviews: rows.filter((r) => r.kind === "REVIEW").slice(0, 5).map(toS),
-    comparisons: rows.filter((r) => r.kind === "COMPARISON").slice(0, 3).map(toS),
+    reviews: rows.filter((r) => r.kind === "REVIEW").slice(0, 5).map((r) => toS(r)),
+    comparisons: rows.filter((r) => r.kind === "COMPARISON").slice(0, 3).map((r) => toS(r)),
     products: products.map((p) => ({ name: p.name, href: `/product/${p.slug}`, count: p._count.content })),
-    guides: rows.filter((r) => r.kind === "AI_GUIDE" || r.kind === "BUYING_GUIDE").slice(0, 3).map(toS),
-    deals: rows.filter((r) => priced.has(r.id)).slice(0, 3).map(toS),
+    guides: rows.filter((r) => r.kind === "AI_GUIDE" || r.kind === "BUYING_GUIDE").slice(0, 3).map((r) => toS(r)),
+    deals: rows.filter((r) => priced.has(r.id)).slice(0, 3).map((r) => toS(r)),
     categories: categories.slice(0, 4),
     brands,
   };
 }
 
-/** Two recent published products from the same category, with the facts we actually store. */
+/** Two recent published products that can be compared, with the facts we actually store. */
 export async function comparePair() {
-  const recent = await db.normalizedReview.findMany({ where: { status: "PUBLISHED", kind: "REVIEW", categorySlug: { not: null } }, orderBy: LATEST_FIRST, take: 24, select: { id: true, categorySlug: true } });
-  const seen = new Map<string, string>();
-  let pair: [string, string] | null = null;
-  for (const r of recent) {
-    const other = seen.get(r.categorySlug!);
-    if (other) {
-      pair = [other, r.id];
-      break;
-    }
-    seen.set(r.categorySlug!, r.id);
-  }
-  if (!pair) return null;
+  const recent = await db.normalizedReview.findMany({ where: { status: "PUBLISHED", AND: [await kindsWhere(["REVIEW"])], categorySlug: { not: null } }, orderBy: LATEST_FIRST, take: 24, select: compareSelect });
+  const pair = comparableSet(recent.map(toCompareCandidate), 2);
+  if (!pair.length) return null;
   const rows = await db.normalizedReview.findMany({
     where: { id: { in: pair } },
-    select: { ...cardSelect, entities: { select: { source: true, platform: true, deviceType: true, useCase: true, modelNumber: true } }, assignments: { where: { active: true, tagType: "PRICE_TIER", isPrimary: true }, take: 1, select: { categoryTag: { select: { name: true } } } } },
+    select: { ...cardSelect, entities: { select: { source: true, platform: true, confidences: true, overrides: true, deviceType: true, useCase: true, modelNumber: true } }, assignments: { where: { active: true, tagType: "PRICE_TIER", isPrimary: true }, take: 1, select: { categoryTag: { select: { name: true } } } } },
   });
   return pair.map((id) => rows.find((r) => r.id === id)!).filter(Boolean);
 }
 
 /** Stored counts shown on the trust section. Nothing here is estimated. */
 export async function trustStats() {
-  const weekAgo = new Date(Date.now() - 7 * 86_400_000);
-  const [published, comparisons, guides, fresh, categories] = await Promise.all([
-    db.normalizedReview.count({ where: { status: "PUBLISHED", kind: "REVIEW" } }),
-    db.normalizedReview.count({ where: { status: "PUBLISHED", kind: "COMPARISON" } }),
-    db.normalizedReview.count({ where: { status: "PUBLISHED", kind: { in: ["AI_GUIDE", "BUYING_GUIDE"] } } }),
-    publishedFreshOffers(),
-    categoryCounts(),
-  ]);
-  // Products with a fresh price (one per review) and how many of those prices were observed this week.
-  const pricedProducts = fresh.length;
-  const pricesCheckedThisWeek = fresh.filter((o) => Date.parse(o.observedAt) >= weekAgo.getTime()).length;
-  return { published, comparisons, guides, pricedProducts, pricesCheckedThisWeek, categoriesCovered: categories.filter((c) => c.count > 0).length };
+  const [counts, prices, categories] = await Promise.all([publishedCounts(), reviewedPriceStats(), categoryCounts()]);
+  return {
+    published: counts.all.reviews,
+    comparisons: counts.all.comparisons,
+    guides: counts.all.guides,
+    /** Distinct reviewed products with a current exact price (starting and subscription prices are not counted). */
+    pricedProducts: prices.products,
+    /** Current price observations of those products, all made within the freshness window. */
+    pricesChecked: prices.observations,
+    priceWindowHours: prices.windowHours,
+    categoriesCovered: categories.filter((c) => c.count > 0).length,
+  };
 }
 
 /** Per-category counts of published reviews, guides and products with a fresh price (all stored data). */
 export const categoryLedger = cache(async () => {
-  const [byKind, deals] = await Promise.all([
-    db.normalizedReview.groupBy({ by: ["categorySlug", "kind"], where: { status: "PUBLISHED", categorySlug: { not: null } }, _count: { _all: true } }),
-    publishedFreshOffers(),
-  ]);
-  return CATEGORIES.map((c) => ({
-    slug: c.slug,
-    name: c.name,
-    description: c.description,
-    reviews: byKind.find((r) => r.categorySlug === c.slug && r.kind === "REVIEW")?._count._all ?? 0,
-    comparisons: byKind.find((r) => r.categorySlug === c.slug && r.kind === "COMPARISON")?._count._all ?? 0,
-    guides: byKind.filter((r) => r.categorySlug === c.slug && (r.kind === "AI_GUIDE" || r.kind === "BUYING_GUIDE")).reduce((n, r) => n + r._count._all, 0),
-    deals: deals.filter((d) => d.review.categorySlug === c.slug).length,
-  }));
+  const [counts, deals] = await Promise.all([publishedCounts(), publishedFreshOffers()]);
+  return CATEGORIES.map((c) => {
+    const { reviews, comparisons, guides } = counts.of(c.slug);
+    return { slug: c.slug, name: c.name, description: c.description, reviews, comparisons, guides, deals: deals.filter((d) => d.review.categorySlug === c.slug).length };
+  });
 });

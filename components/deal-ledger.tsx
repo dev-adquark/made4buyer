@@ -1,3 +1,4 @@
+import { filed } from "@/lib/taxonomy/definitions";
 import Link from "next/link";
 import DealImpression from "./deal-impression";
 import SafeImg from "./safe-img";
@@ -16,7 +17,7 @@ export function dealRowShowable(d: DealRow): boolean {
 /** One fresh commerce price as a tear-off tag: product, price and seller as observed, and when we checked. */
 export async function DealCard({ d, headingLevel = 3 }: { d: DealRow; headingLevel?: 2 | 3 }) {
   const H = headingLevel === 2 ? "h2" : "h3";
-  const r = d.review;
+  const r = filed(d.review);
   const price = money(d.price, d.currency);
   // Never a card without a verified price: nothing is rendered instead.
   if (!price || !displayText(d.seller)) return null;
@@ -32,7 +33,7 @@ export async function DealCard({ d, headingLevel = 3 }: { d: DealRow; headingLev
           <span className="trust checked">Price checked</span>
         </div>
         <div className="dc-main">
-          <SafeImg src={img.url} alternates={img.alternates} fallback={placeholderPath(r.categorySlug)} alt="" width={84} height={84} sizes="84px" loading="lazy" decoding="async" />
+          <SafeImg src={img.representative ? placeholderPath(r.categorySlug) : img.url} alternates={img.representative ? [] : img.alternates} fallback={placeholderPath(r.categorySlug)} alt={img.isFallback ? img.alt : ""} width={84} height={84} sizes="84px" loading="lazy" decoding="async" />
           <div>
             <H style={{ font: "inherit", margin: 0 }}>
               <Link className="dc-title" href={`/review/${r.slug}`} data-cursor="Read">

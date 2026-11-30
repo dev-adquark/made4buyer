@@ -20,7 +20,7 @@ const CAT = "tablets";
 const COUNT = 30;
 const BRAND_A = { name: "Listbrand A", slug: "listbrand-a" };
 const BRAND_B = { name: "Listbrand B", slug: "listbrand-b" };
-const LATEST_FIRST = [{ sourcePublishedAt: { sort: "desc", nulls: "last" } }, { publishedAt: "desc" }, { id: "asc" }] satisfies Prisma.NormalizedReviewOrderByWithRelationInput[];
+const LATEST_FIRST = [{ publishedAt: { sort: "desc", nulls: "last" } }, { id: "asc" }] satisfies Prisma.NormalizedReviewOrderByWithRelationInput[];
 
 let api: APIRequestContext;
 
@@ -71,25 +71,51 @@ test.beforeAll(async () => {
   for (let i = 0; i < COUNT; i++) await db().normalizedReview.create({ data: item(i) });
 });
 
+/**
+ * Rows written straight to the database bypass the publish purge, and listing pages are cached for
+ * an hour (earlier specs' link prefetches cache them empty). Rejecting a throwaway review in Admin is
+ * the production purge path; it also proves a rejected review leaves the cached listings at once.
+ */
+test("rejecting a review in Admin purges the cached listing pages", async ({ page }) => {
+  const doomed = { ...item(COUNT), canonicalTitle: "Listing doomed item", publishedAt: new Date() };
+  await db().normalizedReview.create({ data: doomed });
+  await page.goto("/admin");
+  await page.getByLabel("Email").fill("admin@e2e.test");
+  await page.getByLabel("Password").fill("e2e-password-123456");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
+  page.on("dialog", (d) => d.accept());
+  await page.goto("/admin/qa?status=PUBLISHED&q=doomed");
+  await page.getByRole("row").filter({ hasText: doomed.canonicalTitle }).getByRole("button", { name: "Reject" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Review rejected" })).toBeVisible();
+  for (const url of [`/category/${CAT}`, "/reviews", `/reviews?type=comparison`, `/category/${CAT}?type=comparison`]) {
+    await page.goto(url);
+    await expect(page.locator("main article.review-card").first(), url).toBeVisible();
+    await expect(page.getByText(doomed.canonicalTitle), url).toHaveCount(0);
+  }
+  expect((await page.goto(`/review/${doomed.slug}`))?.status()).toBe(404);
+});
+
 test.afterAll(async () => {
   await db().normalizedReview.deleteMany({ where: { source: SOURCE } });
+  await db().productEntity.deleteMany({ where: { slug: { startsWith: "e2e-listing-item-" } } });
   await api.dispose();
   await disconnect();
 });
 
 test("category: query-param filters list exactly the matching items, with the same robots rules", async ({ page }) => {
   const cases: Array<{ url: string; where: Prisma.NormalizedReviewWhereInput; page?: number; indexed: boolean; label: RegExp }> = [
-    { url: `/category/${CAT}`, where: { categorySlug: CAT }, indexed: true, label: /^\d+ items$/ },
-    { url: `/category/${CAT}?brand=${BRAND_A.slug}`, where: { categorySlug: CAT, brandSlug: BRAND_A.slug }, indexed: false, label: /^\d+ items$/ },
+    { url: `/category/${CAT}`, where: { categorySlug: CAT }, indexed: true, label: /^\d+ (items|reviews|comparisons|articles)$/ },
+    { url: `/category/${CAT}?brand=${BRAND_A.slug}`, where: { categorySlug: CAT, brandSlug: BRAND_A.slug }, indexed: false, label: /^\d+ (items|reviews|comparisons|articles)$/ },
     { url: `/category/${CAT}?type=comparison`, where: { categorySlug: CAT, kind: { in: ["COMPARISON"] } }, indexed: false, label: /^\d+ comparisons$/ },
     { url: `/category/${CAT}?sub=ipads&type=review`, where: { categorySlug: CAT, subcategorySlug: "ipads", kind: { in: ["REVIEW"] } }, indexed: false, label: /^\d+ reviews$/ },
-    { url: `/category/${CAT}?page=2`, where: { categorySlug: CAT }, page: 2, indexed: false, label: /^\d+ items$/ },
-    { url: `/category/${CAT}?page=1`, where: { categorySlug: CAT }, indexed: true, label: /^\d+ items$/ },
+    { url: `/category/${CAT}?page=2`, where: { categorySlug: CAT }, page: 2, indexed: false, label: /^\d+ (items|reviews|comparisons|articles)$/ },
+    { url: `/category/${CAT}?page=1`, where: { categorySlug: CAT }, indexed: true, label: /^\d+ (items|reviews|comparisons|articles)$/ },
     // Values that change nothing still made the page noindex before; they still do.
-    { url: `/category/${CAT}?type=bogus`, where: { categorySlug: CAT }, indexed: false, label: /^\d+ items$/ },
-    { url: `/category/${CAT}?brand=NOT_A_SLUG`, where: { categorySlug: CAT }, indexed: false, label: /^\d+ items$/ },
+    { url: `/category/${CAT}?type=bogus`, where: { categorySlug: CAT }, indexed: false, label: /^\d+ (items|reviews|comparisons|articles)$/ },
+    { url: `/category/${CAT}?brand=NOT_A_SLUG`, where: { categorySlug: CAT }, indexed: false, label: /^\d+ (items|reviews|comparisons|articles)$/ },
     // Free text: rendered per request (proxy → q route).
-    { url: `/category/${CAT}?q=${encodeURIComponent("item 0")}`, where: { categorySlug: CAT, AND: [{ OR: [{ canonicalTitle: { contains: "item", mode: "insensitive" } }, { productName: { contains: "item", mode: "insensitive" } }, { brand: { contains: "item", mode: "insensitive" } }, { summary: { contains: "item", mode: "insensitive" } }] }] }, indexed: false, label: /^\d+ items matching “item 0”$/ },
+    { url: `/category/${CAT}?q=${encodeURIComponent("item 0")}`, where: { categorySlug: CAT, AND: [{ OR: [{ canonicalTitle: { contains: "item", mode: "insensitive" } }, { productName: { contains: "item", mode: "insensitive" } }, { brand: { contains: "item", mode: "insensitive" } }, { summary: { contains: "item", mode: "insensitive" } }] }] }, indexed: false, label: /^\d+ (items|reviews|comparisons|articles) matching “item 0”$/ },
   ];
   for (const c of cases) {
     const res = await page.goto(c.url);
@@ -137,11 +163,17 @@ test("match, compare and search keep their query-param behaviour", async ({ page
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("What matters most?");
   await page.goto(`/match?category=${CAT}&intent=any&platform=any&tier=any`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your match.");
-  expect(await titles(page, "main")).toEqual((await expected({ categorySlug: CAT })).slice(0, 12));
+  // Find my match ranks product reviews only (newest first when no answer narrows them); guides and comparisons are related reading.
+  expect(await titles(page, "main")).toEqual((await expected({ categorySlug: CAT, kind: "REVIEW" })).slice(0, 12));
   await page.goto("/match?category=not-a-category");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("What are you buying?");
 
-  const two = await db().normalizedReview.findMany({ where: { source: SOURCE }, orderBy: { canonicalTitle: "asc" }, take: 2, select: { id: true, productName: true } });
+  // Only product reviews can be compared, each naming its product.
+  const two = await db().normalizedReview.findMany({ where: { source: SOURCE, kind: "REVIEW" }, orderBy: { canonicalTitle: "asc" }, take: 2, select: { id: true, slug: true, productName: true } });
+  for (const r of two) {
+    const e = await db().productEntity.upsert({ where: { matchKey: r.slug }, create: { slug: r.slug, name: r.productName, matchKey: r.slug }, update: {} });
+    await db().contentEntity.upsert({ where: { normalizedReviewId_productEntityId: { normalizedReviewId: r.id, productEntityId: e.id } }, create: { normalizedReviewId: r.id, productEntityId: e.id, role: "PRIMARY", confidence: 1, source: "AUTO" }, update: {} });
+  }
   await page.goto(`/compare?ids=${two.map((r) => r.id).join(",")}`);
   await expect(page.locator(".compare-shell")).toHaveAttribute("aria-label", `Comparing ${two.map((r) => r.productName).join(", ")}`);
   await page.goto("/compare");
@@ -211,7 +243,7 @@ test("cache headers: default and filter-state views are cached, free text is per
   for (const path of [`/category/${CAT}`, `/category/${CAT}?brand=${BRAND_A.slug}&page=1`, "/reviews?type=review", "/guides?page=2", `/match?category=${CAT}`]) {
     const r = await cc(path);
     expect(r.status, path).toBe(200);
-    expect(r.cache, path).toMatch(/s-maxage=300/);
+    expect(r.cache, path).toMatch(/s-maxage=3600/); // 1 hour windows, purged on publish changes
   }
   for (const path of [`/category/${CAT}?q=item`, `/search?q=item`]) expect((await cc(path)).cache, path).toMatch(/no-store/);
   for (const path of [`/category/${CAT}/v/brand.${BRAND_A.slug}~noindex`, `/category/${CAT}/q?q=item`, "/reviews/v/type.review~noindex", "/search/q?q=item", "/compare/q"]) expect((await cc(path)).status, path).toBe(404);

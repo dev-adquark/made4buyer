@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { detectContentKind } from "@/lib/entities/resolve";
 import { db } from "@/lib/db";
 import { config } from "@/lib/config";
 import { log } from "@/lib/log";
@@ -254,7 +255,7 @@ export async function runContentRewrite(trigger: string, now = new Date()): Prom
     // freshly ingested content the publish QA gate (lib/pipeline/publish.ts CONTENT_NOT_REWRITTEN)
     // is holding back until it's rewritten. REJECTED/UNPUBLISHED are owner decisions, left alone.
     where: { status: { in: ["PUBLISHED", "NEEDS_REVIEW", "QUEUED"] }, contentRewritten: false, rewriteAttempts: { lt: maxAttempts }, kind: { not: "AI_GUIDE" } },
-    select: { id: true, canonicalTitle: true, productName: true, brand: true, body: true, source: true, sourceData: true, rewriteAttempts: true, status: true, slug: true, categorySlug: true, brandSlug: true },
+    select: { id: true, kind: true, entities: { select: { overrides: true } }, canonicalTitle: true, productName: true, brand: true, body: true, source: true, sourceData: true, rewriteAttempts: true, status: true, slug: true, categorySlug: true, brandSlug: true },
     orderBy: { publishedAt: "desc" },
     take: limit * 4, // over-fetch: most will already be FULL rights (licensed/content-api) and need no rewrite
   });
@@ -276,7 +277,10 @@ export async function runContentRewrite(trigger: string, now = new Date()): Prom
       // The URL (slug) is kept; only the visible headline changes.
       // Pros/cons are shown on the page: only the rewritten lists, never the publisher's own wording.
       const sourceData = { ...sd, pros: result.pros, cons: result.cons } as Prisma.InputJsonValue;
-      await db.normalizedReview.update({ where: { id: r.id }, data: { body: result.body, summary: result.summary, sourceData, ...(result.title ? { canonicalTitle: result.title } : {}), contentRewritten: true, rewrittenAt: now, rewriteAttempts: { increment: 1 } } });
+      // The kind is the source headline's: once it is replaced, a round-up must not read as a review.
+      const editorKind = (r.entities?.overrides as { contentKind?: string } | null | undefined)?.contentKind;
+      const kind = r.kind === "REVIEW" && !editorKind ? detectContentKind(r.canonicalTitle).kind : r.kind;
+      await db.normalizedReview.update({ where: { id: r.id }, data: { kind, body: result.body, summary: result.summary, sourceData, ...(result.title ? { canonicalTitle: result.title } : {}), contentRewritten: true, rewrittenAt: now, rewriteAttempts: { increment: 1 } } });
       if (r.status === "PUBLISHED") {
         // Already live (the backfill case): refresh its cached page and purge it now, rather than
         // waiting for the page's own next rebuild, so the rewritten body is live immediately.

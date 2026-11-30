@@ -1,4 +1,4 @@
-import { normalizeUrl } from "@/lib/pipeline/apify";
+import { normalizeUrl } from "@/lib/net/robots";
 import { registrableDomain } from "@/lib/products/page-extract";
 
 /** Click/session identifiers that never change which page a URL shows (beyond normalizeUrl's utm_*, gclid, fbclid …). */

@@ -85,7 +85,7 @@ async function seedAll() {
   const current = await product(brand.id, "laptop16", "Framework Laptop 16", "FRA-L16", { price: 1399 });
   await offer(current.id, current.canonicalUrl, { price: 1399, listPrice: null });
   const stale = await product(brand.id, "desktop", "Framework Desktop", "FRA-DT", { price: 1099, listPrice: 1299 });
-  await offer(stale.id, stale.canonicalUrl, { price: 1099, listPrice: 1299, observedAt: new Date(Date.now() - 72 * HOUR) });
+  await offer(stale.id, stale.canonicalUrl, { price: 1099, listPrice: 1299, observedAt: new Date(Date.now() - 216 * HOUR) });
   const broken = await product(brand.id, "laptop13", "Framework Laptop 13", "FRA-L13", { price: 899, listPrice: 1049 });
   await offer(broken.id, broken.canonicalUrl, { price: 899, listPrice: 1049, linkStatus: "BROKEN" });
   return { brand };
@@ -177,7 +177,7 @@ describe("/deals: two sections and the filters", () => {
   it("only a stale price: the empty state, no sections, no filters, noindex", async () => {
     const brand = await seedBrand();
     const stale = await product(brand.id, "desktop", "Framework Desktop", "FRA-DT", { price: 1099, listPrice: 1299 });
-    await offer(stale.id, stale.canonicalUrl, { price: 1099, listPrice: 1299, observedAt: new Date(Date.now() - 72 * HOUR) });
+    await offer(stale.id, stale.canonicalUrl, { price: 1099, listPrice: 1299, observedAt: new Date(Date.now() - 216 * HOUR) });
     const markup = await html(DealsPage());
     const text = visibleText(markup);
     expect(text).toContain(NO_VERIFIED_OFFER);

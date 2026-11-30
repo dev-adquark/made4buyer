@@ -25,19 +25,21 @@ export const EDITORIAL_IMAGE_PATTERNS: readonly ImageRemotePattern[] = [
   { protocol: "https", hostname: "images.pexels.com", pathname: "/photos/**" },
 ];
 
-/** Registrable domains of the commerce brands' official sites (kept in sync with the brand seed by a unit test). */
+/** Registrable domains of the official sites of the commerce brands: the brand seed and the reviewed-price owner list (kept in sync by unit tests). */
 export const OFFICIAL_IMAGE_DOMAINS: readonly string[] = [
-  "1password.com", "adobe.com", "anker.com", "anthropic.com", "apple.com", "asus.com", "atlassian.com", "audio-technica.com", "awaytravel.com",
-  "beatsbydre.com", "belkin.com", "benq.com", "bitdefender.com", "bose.com", "breville.com", "brother-usa.com", "canva.com", "casper.com", "corsair.com", "dell.com",
-  "dewalt.com", "dji.com", "dropbox.com", "dyson.com", "ecobee.com", "ecoflow.com", "eero.com", "elgato.com", "epson.com", "eufy.com", "evernote.com", "figma.com", "fujifilm.com",
-  "furbo.com", "garmin.com", "geappliances.com", "github.com", "google.com", "hermanmiller.com", "hisense-usa.com", "hp.com", "hubspot.com", "hyperx.com",
+  "1password.com", "adobe.com", "aersf.com", "anker.com", "anthropic.com", "apple.com", "asus.com", "atlassian.com", "audio-technica.com", "awaytravel.com", "westbreezetravel.com",
+  "beatsbydre.com", "belkin.com", "bellroy.com", "benq.com", "bitdefender.com", "bose.com", "breville.com", "brother-usa.com", "canva.com", "casper.com", "corsair.com", "dell.com",
+  "dewalt.com", "dji.com", "dropbox.com", "dyson.com", "ecobee.com", "ecoflow.com", "eero.com", "elgato.com", "epson.com", "eufy.com", "evernote.com", "figma.com", "fjallraven.com", "fujifilm.com",
+  "furbo.com", "garmin.com", "geappliances.com", "github.com", "google.com", "hermanmiller.com", "hisense-usa.com", "hp.com", "hubspot.com", "hydroflask.com", "hyperx.com",
   "insta360.com", "intel.com", "irobot.com", "jackery.com", "jbl.com", "jetbrains.com", "keychron.com", "kingston.com", "kobo.com", "lg.com",
   "linksys.com", "logitech.com", "meta.com", "microsoft.com", "milwaukeetool.com", "motorola.com", "nanit.com", "netgear.com", "nikonusa.com", "nintendo.com", "nordvpn.com",
-  "notion.com", "nvidia.com", "onepeloton.com", "oneplus.com", "openai.com", "ouraring.com", "owletcare.com", "petsafe.com", "philips-hue.com", "philips.com",
+  "notion.com", "nvidia.com", "olight.com", "rision.com", "cuktech.com", "onepeloton.com", "oneplus.com", "openai.com", "peakdesign.com", "ouraring.com", "owletcare.com", "petsafe.com", "philips-hue.com", "philips.com",
   "playstation.com", "purple.com", "razer.com", "ring.com", "rivian.com", "roku.com", "ryobitools.com", "saatva.com", "samsonite.com", "samsung.com", "sandisk.com",
   "seagate.com", "sennheiser-hearing.com", "sharkninja.com", "shopify.com", "shure.com", "slack.com", "sonos.com", "squarespace.com",
-  "steelcase.com", "steelseries.com", "synology.com", "tcl.com", "therabody.com", "tp-link.com", "traeger.com", "ui.com", "vercel.com", "vitamix.com", "vizio.com",
+  "steelcase.com", "steelseries.com", "synology.com", "tcl.com", "therabody.com", "tombihn.com", "tp-link.com", "traeger.com", "ui.com", "vercel.com", "vitamix.com", "vizio.com",
   "weber.com", "westerndigital.com", "wix.com", "wyze.com", "xbox.com", "zoom.com",
+  // Owner list rows in mode "official-image" (software makers, and OFFICIAL_REGIONAL_DOMAINS below).
+  "clickup.com", "expressvpn.com", "icedrive.net", "monday.com", "pcloud.com", "surfshark.com", "sync.com", "zoho.com", "ugreen.com", "fjallravenasia.com", "philips.com.au",
 ];
 
 // Next.js allows at most 50 remote patterns. Only the editorial hosts (Commons, Pexels) go through the
@@ -127,6 +129,67 @@ export const OFFICIAL_IMAGE_CDN_HOSTS: readonly string[] = [
   "www.assets.signify.com",
   "assets.signify.com",
 ];
+
+/**
+ * Image hosts one maker serves its own product photos from, accepted only for that maker's own
+ * pages (a generic host such as googleusercontent counts for google.com and nobody else).
+ */
+export const MAKER_IMAGE_CDN_HOSTS: Readonly<Record<string, readonly string[]>> = {
+  "google.com": ["lh3.googleusercontent.com"],
+  "olight.com": ["cdn.olightstore.com"],
+  "nordvpn.com": ["ic.nordcdn.com"],
+  "zoho.com": ["www.zohowebstatic.com"],
+};
+
+/**
+ * Other domains of one maker, used ONLY by Owner list rows in mode "official-image" (by the maker's
+ * registrable domain). Each entry needs evidence from the maker itself:
+ *   fjallravenasia.com  the maker's International contacts page (fjallraven.com) names it as the web
+ *                       site of Fenix Outdoor Asia Pacific, its distributor (seen 2026-11-30);
+ *   philips.com.au      Philips' own Australian site.
+ */
+export const OFFICIAL_REGIONAL_DOMAINS: Readonly<Record<string, readonly string[]>> = {
+  "fjallraven.com": ["fjallravenasia.com"],
+  "philips.com": ["philips.com.au"],
+};
+
+/** Icecat's image host: product photos that brands publish to the catalogue. Mode "official-image" only. */
+export const ICECAT_IMAGE_HOST = "images.icecat.biz";
+
+const hostOn = (host: string, domain: string) => host === domain || host.endsWith(`.${domain}`);
+
+/**
+ * The image rule of mode "official-image" (a hand-checked image, attached without reading a product
+ * page): https, on the maker's own or listed regional domain (both on the reviewed list), on a host
+ * listed for that maker alone, or on Icecat without any query (an access token is never stored).
+ * Shared CDNs and every other host are refused. `makerDomain` is a registrable domain.
+ */
+export function ownerImageAllowed(src: string, makerDomain: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(src);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== "https:" || u.username || u.password || (u.port && u.port !== "443")) return false;
+  if (/\.svg$/i.test(u.pathname) || /(content|api)[-_]token/i.test(u.search)) return false;
+  const host = u.hostname.toLowerCase();
+  if (host === ICECAT_IMAGE_HOST) return !u.search && !u.hash;
+  const own = [makerDomain, ...(OFFICIAL_REGIONAL_DOMAINS[makerDomain] ?? [])];
+  return (own.some((d) => hostOn(host, d)) && onOfficialImageDomain(src)) || onMakerImageCdn(src, makerDomain);
+}
+
+/** True for an https image on a host listed for the maker whose registrable domain is `makerDomain`. */
+export function onMakerImageCdn(src: string, makerDomain: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(src);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== "https:" || u.username || u.password || (u.port && u.port !== "443")) return false;
+  return Boolean(MAKER_IMAGE_CDN_HOSTS[makerDomain]?.includes(u.hostname.toLowerCase()));
+}
 
 /** True for an https image on one of OFFICIAL_IMAGE_CDN_HOSTS. */
 export function onOfficialImageCdn(src: string): boolean {

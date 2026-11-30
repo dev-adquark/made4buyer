@@ -1,3 +1,4 @@
+import { reportingCron } from "@/lib/universal-control/client";
 import { NextResponse } from "next/server";
 import { CRON_GROUPS } from "@/lib/jobs/cron-groups";
 import { LockHeldError } from "@/lib/jobs/lock";
@@ -16,7 +17,7 @@ const GROUP_START_BUDGET_MS = 200_000;
 const errorText = (error: unknown) => redactString(error instanceof Error ? error.message : String(error));
 
 /** Vercel Cron entry point. Requires `Authorization: Bearer <CRON_SECRET>` (sent by Vercel automatically). */
-export async function GET(req: Request, { params }: { params: Promise<{ job: string }> }) {
+async function runGET(req: Request, { params }: { params: Promise<{ job: string }> }) {
   if (!cronAuthorized(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { job } = await params;
   // Server-side: one cron entry runs at most once a week, however it is called (lib/jobs/weekly-gate.ts).
@@ -81,3 +82,5 @@ async function runGroup(group: string, jobs: JobName[]) {
   }
   return NextResponse.json({ ok: !failed, ran, group, results }, { status: failed ? 500 : 200, headers: { "Cache-Control": "no-store" } });
 }
+
+export const GET = reportingCron(async (_req: Request, ctx: { params: Promise<{ job: string }> }) => (await ctx.params).job, runGET);

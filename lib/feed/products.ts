@@ -5,7 +5,10 @@ import { log } from "@/lib/log";
 import { safeFetch } from "@/lib/net/safe-fetch";
 import { normalizePriceHit, resultList, type PriceHit } from "@/lib/price-search/normalize";
 import { displayText } from "@/lib/public/display";
-import { CATEGORY_BY_SLUG } from "@/lib/taxonomy/definitions";
+import { dedupeBy, inferTypes, matchItem, nameSellerKey, normaliseText, parseQuery, termVariants } from "@/lib/public/rank";
+import { FEED_CANDIDATES, feedSearchWhere, rankFeedRows, textOf } from "./search";
+import { feedCategoryIs } from "@/lib/public/filed";
+import { CATEGORY_BY_SLUG, COMPUTER_CATEGORIES } from "@/lib/taxonomy/definitions";
 import { APIFY_MAX_AGE_DAYS, getFeedHealth, MIN_DAYS_BETWEEN_RUNS, mirrorApifyProducts, recordApiRun, startApifyFallback } from "./fallback";
 
 /**
@@ -163,20 +166,20 @@ function toHit(p: StoredFeedProduct): PriceHit | null {
   return normalizePriceHit({ name: p.title, brand: p.brand, store: p.store, price: p.price, listPrice: p.listPrice, currency: p.currency, url: p.url, checkedAt: p.lastSeenAt.toISOString(), image: p.image, rating: p.rating, reviews: p.reviews, category: p.category, availability: p.inStock === null ? null : p.inStock ? "In stock" : "Out of stock" }, Date.now());
 }
 
-/** Feed products whose title contains every word of the query (newest first); [] when none or the table is unreachable. */
+/** Feed products matching every word of the query, best first; [] when none or the table is unreachable. */
 export async function searchFeedProducts(rawQuery: string, limit = 40): Promise<PriceHit[]> {
-  const words = rawQuery.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 2).slice(0, 6);
-  // "laptops" also finds "laptop": a plural is matched by its singular.
-  const forms = (w: string) => (w.length > 3 && w.endsWith("s") ? [w, w.slice(0, -1)] : [w]);
-  if (!words.length) return [];
+  const q = parseQuery(rawQuery);
+  if (!q.terms.length) return [];
   try {
     const rows = await db.feedProduct.findMany({
       // Search is the price API's: only products it supplied (the Apify engine's weekly products are not searched).
-      where: { source: "API", lastSeenAt: { gte: daysAgo(config.productFeed.maxAgeDays()) }, image: { not: null }, AND: words.map((w) => ({ OR: forms(w).flatMap((f) => [{ title: { contains: f, mode: "insensitive" as const } }, { brand: { contains: f, mode: "insensitive" as const } }]) })) },
+      where: { source: "API", lastSeenAt: { gte: daysAgo(config.productFeed.maxAgeDays()) }, image: { not: null }, AND: feedSearchWhere(q) },
       orderBy: [{ lastSeenAt: "desc" }, { reviews: { sort: "desc", nulls: "last" } }],
-      take: limit,
+      take: FEED_CANDIDATES,
     });
-    return rows.flatMap((r) => toHit(r) ?? []);
+    return rankFeedRows(q, rows)
+      .flatMap((r) => toHit(r) ?? [])
+      .slice(0, limit);
   } catch (error) {
     log.warn("feed product search failed", { error });
     return [];
@@ -186,7 +189,7 @@ export async function searchFeedProducts(rawQuery: string, limit = 40): Promise<
 /** Products synced for one site category (most reviewed first); the Find my match page shows these when the category has no reviews. */
 export async function feedProductsForCategory(slug: string, limit = 60): Promise<PriceHit[]> {
   try {
-    const rows = await db.feedProduct.findMany({ where: { ...visibleWhere(), categorySlug: slug, image: { not: null } }, orderBy: [{ reviews: { sort: "desc", nulls: "last" } }, { lastSeenAt: "desc" }], take: limit });
+    const rows = await db.feedProduct.findMany({ where: { ...visibleWhere(), ...feedCategoryIs(slug), image: { not: null } }, orderBy: [{ reviews: { sort: "desc", nulls: "last" } }, { lastSeenAt: "desc" }], take: limit });
     return rows.flatMap((r) => toHit(r) ?? []);
   } catch (error) {
     log.warn("feed category lookup failed", { error });
@@ -203,22 +206,38 @@ export async function latestFeedProducts(limit = 120): Promise<Array<PriceHit & 
   });
 }
 
-/** Stored products related to a query: ones whose title or brand holds ANY of its words (most words first). Used when live search is off. */
+/**
+ * Stored products related to a query, used when live search is off: when the query names a product
+ * type, only products of that type; otherwise ones holding any of its words (most words first).
+ */
 export async function relatedFeedProducts(rawQuery: string, limit = 40): Promise<PriceHit[]> {
-  const words = [...new Set(rawQuery.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3))].slice(0, 6).map((w) => (w.length > 3 && w.endsWith("s") ? w.slice(0, -1) : w));
+  const q = parseQuery(rawQuery);
+  const words = q.type ? q.type.terms : q.terms.filter((w) => w.length >= 3);
   if (!words.length) return [];
   try {
     const rows = await db.feedProduct.findMany({
-      where: { source: "API", lastSeenAt: { gte: daysAgo(config.productFeed.maxAgeDays()) }, image: { not: null }, OR: words.flatMap((w) => [{ title: { contains: w, mode: "insensitive" as const } }, { brand: { contains: w, mode: "insensitive" as const } }]) },
+      where: {
+        source: "API",
+        lastSeenAt: { gte: daysAgo(config.productFeed.maxAgeDays()) },
+        image: { not: null },
+        OR: [...words.flatMap((w) => termVariants(w).flatMap((v) => [{ title: textOf(v) }, { brand: textOf(v) }])), ...(q.type ? [{ categorySlug: { in: q.type.targets.map((t) => t.category) } }] : [])],
+      },
       orderBy: [{ lastSeenAt: "desc" }],
-      take: 300,
+      take: FEED_CANDIDATES,
     });
-    const score = (title: string, brand: string | null) => words.filter((w) => `${title} ${brand ?? ""}`.toLowerCase().includes(w)).length;
-    return rows
-      .map((r) => ({ r, s: score(r.title, r.brand) }))
-      .sort((a, b) => b.s - a.s || b.r.lastSeenAt.getTime() - a.r.lastSeenAt.getTime())
-      .slice(0, limit)
-      .flatMap(({ r }) => toHit(r) ?? []);
+    // The type words alone, so a product of the type qualifies whatever else the query asked for.
+    const typed = q.type && { normalized: q.type.phrase, terms: q.type.terms, type: q.type };
+    const score = (title: string, brand: string | null) => q.terms.filter((w) => normaliseText(`${title} ${brand ?? ""}`).includes(w)).length;
+    const related = rows.filter((r) => {
+      if (!typed) return score(r.title, r.brand) > 0;
+      return matchItem(typed, { name: r.title, types: inferTypes(r.title, r.categorySlug, r.category, r.brand) })?.tier === 3;
+    });
+    return dedupeBy(
+      related.sort((a, b) => score(b.title, b.brand) - score(a.title, a.brand) || b.lastSeenAt.getTime() - a.lastSeenAt.getTime()),
+      (r) => nameSellerKey(r.title, r.store),
+    )
+      .flatMap((r) => toHit(r) ?? [])
+      .slice(0, limit);
   } catch (error) {
     log.warn("related feed products failed", { error });
     return [];
@@ -229,7 +248,11 @@ export async function relatedFeedProducts(rawQuery: string, limit = 40): Promise
 export async function feedCategoryCounts(): Promise<Map<string, number>> {
   try {
     const rows = await db.feedProduct.groupBy({ by: ["categorySlug"], where: { ...visibleWhere(), image: { not: null }, categorySlug: { not: null } }, _count: { _all: true } });
-    return new Map(rows.map((r) => [r.categorySlug!, r._count._all]));
+    const counts = new Map(rows.map((r) => [r.categorySlug!, r._count._all]));
+    // Computer categories are counted by the filter their listing uses.
+    for (const slug of COMPUTER_CATEGORIES) if (counts.has(slug)) counts.set(slug, await db.feedProduct.count({ where: { ...visibleWhere(), ...feedCategoryIs(slug), image: { not: null } } }));
+    for (const [slug, n] of counts) if (!n) counts.delete(slug);
+    return counts;
   } catch (error) {
     log.warn("feed category counts failed", { error });
     return new Map();

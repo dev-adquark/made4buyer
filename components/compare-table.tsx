@@ -18,8 +18,8 @@ export function factsDiffer(values: Array<string | null | undefined>): boolean {
 
 /**
  * Comparison board: sticky product headers, collapsible sections, rows whose known values
- * differ are marked "Differs". A row no product has a value for is left out; a value one product
- * lacks is marked "Not stated", never guessed.
+ * differ are marked "Differs". A value one product has and another lacks is marked "Unavailable",
+ * never guessed.
  */
 export default function CompareTable({ columns, sections, removeHref, addSlot }: { columns: CompareColumn[]; sections: CompareSection[]; removeHref: Record<string, string>; addSlot?: React.ReactNode }) {
   const [onlyDiff, setOnlyDiff] = useState(false);
@@ -44,7 +44,7 @@ export default function CompareTable({ columns, sections, removeHref, addSlot }:
           </div>
           {columns.map((c) => (
             <div key={c.id}>
-              <SafeImg src={c.image} alternates={c.alternates} fallback={c.fallback} alt="" width={180} height={112} loading="lazy" />
+              <SafeImg src={c.image} alternates={c.alternates} fallback={c.fallback} alt={c.image === c.fallback ? `No verified photo of ${c.name}; placeholder graphic` : ""} width={180} height={112} loading="lazy" />
               <Link className="name" href={`/review/${c.slug}`}>
                 {c.name}
               </Link>
@@ -58,9 +58,7 @@ export default function CompareTable({ columns, sections, removeHref, addSlot }:
           ))}
         </div>
         {sections.map((s) => {
-          // A row with no value for any product says nothing: leave it out.
-          const known = s.rows.filter((label) => columns.some((c) => c.facts[label]));
-          const rows = onlyDiff ? known.filter(differs) : known;
+          const rows = onlyDiff ? s.rows.filter(differs) : s.rows;
           if (!rows.length) return null;
           return (
             <details key={s.title} className="compare-section" open>
@@ -72,7 +70,7 @@ export default function CompareTable({ columns, sections, removeHref, addSlot }:
                     {columns.map((c) => (
                       <div key={c.id}>
                         <span className="visually-hidden">{c.name}: </span>
-                        {c.facts[label] || <span className="na">Not stated</span>}
+                        {c.facts[label] || <span className="na">Unavailable</span>}
                       </div>
                     ))}
                   </div>

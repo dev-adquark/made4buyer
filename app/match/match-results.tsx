@@ -47,14 +47,14 @@ function PriceLine({ p }: { p: MatchedProduct }) {
   );
 }
 
-/** Guides and comparisons of the category (never ranked as products). */
+/** Articles and comparisons of the category (never ranked as products). */
 export function RelatedReading({ related, categoryName }: { related: MatchOutcome["related"]; categoryName: string }) {
   if (!related.length) return null;
   return (
     <section className="match-band" aria-label="Related reading">
       <div className="match-band-head">
         <h2>Related reading</h2>
-        <p className="small muted">Guides and comparisons for {categoryName.toLowerCase()}. They are not ranked as products.</p>
+        <p className="small muted">Articles and comparisons for {categoryName.toLowerCase()}. They are not ranked as products.</p>
       </div>
       <ul className="match-related">
         {related.map((r) => (
@@ -72,7 +72,7 @@ export function RelatedReading({ related, categoryName }: { related: MatchOutcom
  * reason it is listed (what matched, what its review does not state, what differs) and its checked
  * price when there is one.
  */
-export default function MatchResults({ outcome, categoryName, categorySlug, answerNames }: { outcome: MatchOutcome; categoryName: string; categorySlug: string; answerNames: string[] }) {
+export default function MatchResults({ outcome, categoryName, categorySlug, answerNames, compareIds }: { outcome: MatchOutcome; categoryName: string; categorySlug: string; answerNames: string[]; compareIds: string[] }) {
   const { products } = outcome;
   const noAnswers = outcome.answered.length === 0;
   const top = products.filter((p) => p.band !== "stretch").slice(0, 3);
@@ -115,9 +115,9 @@ export default function MatchResults({ outcome, categoryName, categorySlug, answ
       <RelatedReading related={outcome.related} categoryName={categoryName} />
 
       <div className="btnrow" style={{ marginTop: 32 }}>
-        {top.length >= 2 && (
-          <Link className="btn primary" href={`/compare?ids=${top.map((p) => p.review.id).join(",")}`} data-cursor="Compare">
-            Compare the top {top.length}
+        {compareIds.length >= 2 && (
+          <Link className="btn primary" href={`/compare?ids=${compareIds.join(",")}`} data-cursor="Compare">
+            {compareIds.every((id, i) => id === top[i]?.review.id) ? `Compare the top ${compareIds.length}` : `Compare ${compareIds.length} similar matches`}
           </Link>
         )}
         <a className="btn" href={`/match?category=${categorySlug}`}>

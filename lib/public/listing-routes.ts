@@ -77,7 +77,7 @@ export type CategoryFilterKey = (typeof CATEGORY_FILTER_KEYS)[number];
 export const CATEGORY_TYPES = [
   { param: "review", label: "Reviews", kinds: ["REVIEW"] },
   { param: "comparison", label: "Comparisons", kinds: ["COMPARISON"] },
-  { param: "guide", label: "Guides", kinds: ["BUYING_GUIDE", "AI_GUIDE"] },
+  { param: "guide", label: "Articles", kinds: ["BUYING_GUIDE", "AI_GUIDE"] },
 ] as const;
 export type CategoryType = (typeof CATEGORY_TYPES)[number];
 
@@ -127,7 +127,7 @@ export const REVIEW_TYPES = [
   { value: null, param: null, label: "Everything" },
   { value: "REVIEW", param: "review", label: "Reviews" },
   { value: "COMPARISON", param: "comparison", label: "Comparisons" },
-  { value: "GUIDE", param: "guide", label: "Guides" },
+  { value: "GUIDE", param: "guide", label: "Articles" },
 ] as const;
 export type ReviewType = (typeof REVIEW_TYPES)[number];
 export type ReviewsState = { page: number; type: ReviewType; noindex: boolean };
@@ -225,8 +225,11 @@ export function matchHref(p: Omit<MatchPicks, "unknown">): string {
 // ---------------------------------------------------------------------------------------------
 // /compare and /search: per request when they carry ids / a query, static otherwise.
 
+/** Ids read from a compare link: more than the three shown, so a rejected one does not use a place. */
+const COMPARE_ID_LIMIT = 9;
+
 export function parseCompareIds(query: RawQuery): string[] {
-  return [...new Set((rawParam(query, "ids") ?? "").split(",").map((x) => x.trim()).filter((x) => /^[a-z0-9]{10,40}$/i.test(x)))].slice(0, 3);
+  return [...new Set((rawParam(query, "ids") ?? "").split(",").map((x) => x.trim()).filter((x) => /^[a-z0-9]{10,40}$/i.test(x)))].slice(0, COMPARE_ID_LIMIT);
 }
 
 export function searchQueryText(query: RawQuery): string {

@@ -1,4 +1,5 @@
-import { outboundBlocked } from "@/lib/net/outbound-block";
+import { reportSpend } from "@/lib/universal-control/client";
+import { outboundBlocked, paidCallsBlocked } from "@/lib/net/outbound-block";
 import { AsyncLocalStorage } from "node:async_hooks";
 import crypto from "node:crypto";
 import { db } from "@/lib/db";
@@ -126,8 +127,12 @@ function spend(usd: number): void {
  * `usd` against the run budget. Returns a failure (and reserves nothing) when it would pass the limit.
  */
 export function chargeRunBudget(api: PaidApi, usd = DEFAULT_CALL_COST_USD[api]): GuardFailure | null {
+  if (paidCallsBlocked()) return { code: "FREE_ONLY", reason: "this job may not call a paid API" };
   const f = overBudget(api, usd);
-  if (!f) spend(usd);
+  if (!f) {
+    spend(usd);
+    if (api !== "apify") void reportSpend(api, usd);
+  }
   return f;
 }
 
@@ -135,6 +140,7 @@ export function chargeRunBudget(api: PaidApi, usd = DEFAULT_CALL_COST_USD[api]):
 export async function guardedApiCall<T>(o: GuardedCall<T>): Promise<GuardResult<T>> {
   // A data API request may only read the database: no paid or outside call is ever made inside it.
   if (outboundBlocked()) return skipped(o.api, o.unit, o.trigger, { code: "OUTBOUND_BLOCKED", reason: "outside calls are blocked while a data API request is answered" });
+  if (paidCallsBlocked()) return skipped(o.api, o.unit, o.trigger, { code: "FREE_ONLY", reason: "this job may not call a paid API" });
   for (const check of o.config ?? []) {
     const f = await check();
     if (f) return skipped(o.api, o.unit, o.trigger, f);
@@ -164,6 +170,7 @@ export async function guardedApiCall<T>(o: GuardedCall<T>): Promise<GuardResult<
     if (!owner) return skipped(o.api, o.unit, o.trigger, { code: "DUPLICATE_CALL", reason: `${o.unit} was already called for this trigger (basis ${o.idempotencyBasis})` });
   }
   spend(cost);
+  if (o.api !== "apify") await reportSpend(o.api, cost); // Apify reports its real charge when the run finishes
   log.info("api call", { stage: "API_GUARD", api: o.api, unit: o.unit, trigger: o.trigger, estimatedUsd: cost });
   const value = await o.call();
   const bad = o.validate?.(value) ?? null;

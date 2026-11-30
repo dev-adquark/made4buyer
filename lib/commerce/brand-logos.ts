@@ -6,13 +6,14 @@ import { config } from "@/lib/config";
 import { db } from "@/lib/db";
 import { log } from "@/lib/log";
 import { safeFetch, type SafeFetchResult } from "@/lib/net/safe-fetch";
-import { robotsAllows } from "@/lib/pipeline/apify";
+import { robotsAllows } from "@/lib/net/robots";
 import { isFreeLicence } from "@/lib/products/commons-image";
 import { registrableDomain } from "@/lib/products/page-extract";
 import { wikidataEnabled } from "@/lib/products/wikidata";
 import { commerceAudit } from "./audit";
 import { ensureBrandsSeeded } from "./brands";
 import { recordVerification } from "./verification-events";
+import { decodeEntities, jsonLdBlocks, LOGO_USER_AGENT } from "@/lib/net/page-parts";
 
 /**
  * Official brand logos (CommerceBrand.logo*), read only from verified sources, in this order:
@@ -38,6 +39,8 @@ import { recordVerification } from "./verification-events";
  * shown logo or status is audited.
  */
 
+export { decodeEntities, jsonLdBlocks, LOGO_USER_AGENT };
+
 export const LOGO_SOURCES = ["official-jsonld", "official-icon", "wikidata-commons", "admin-url"] as const;
 export type LogoSource = (typeof LOGO_SOURCES)[number];
 export type LogoStatus = "VERIFIED" | "NOT_FOUND" | "FAILED" | "REJECTED";
@@ -52,8 +55,6 @@ const ICON_MIN_PX = 96;
 const LOGO_MIN_PX = 64;
 const PIXEL_MAX_PX = 15;
 
-const SITE = () => (process.env.NEXT_PUBLIC_SITE_URL || "https://made4buyers.com").replace(/\/+$/, "");
-export const LOGO_USER_AGENT = () => `Made4BuyersBot/1.0 (+${SITE()})`;
 const WIKIDATA_API = () => process.env.WIKIDATA_API_URL || "https://www.wikidata.org/w/api.php";
 const COMMONS_API = () => process.env.COMMONS_API_URL || "https://commons.wikimedia.org/w/api.php";
 /** Commons file lookups (not search) follow the same off switch as Commons search. */
@@ -185,16 +186,6 @@ export type CandidateRejection = { url: string | null; source: LogoSource; reaso
 
 const ORG_TYPES = new Set(["organization", "corporation", "brand", "onlinestore", "onlinebusiness", "store", "localbusiness", "electronicsstore", "company"]);
 
-export function decodeEntities(s: string): string {
-  return s
-    .replace(/&quot;/g, '"')
-    .replace(/&#0*39;|&apos;/g, "'")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&#x2F;/gi, "/")
-    .replace(/&amp;/g, "&");
-}
-
 function typesOf(node: Record<string, unknown>): string[] {
   const t = node["@type"];
   return (Array.isArray(t) ? t : [t]).filter((x): x is string => typeof x === "string").map((x) => x.replace(/^.*[/#]/, "").toLowerCase());
@@ -206,26 +197,6 @@ function absolute(raw: string, base: string): string | null {
   } catch {
     return null;
   }
-}
-
-/** JSON-LD blocks of a page (invalid blocks skipped). */
-export function jsonLdBlocks(html: string): unknown[] {
-  const out: unknown[] = [];
-  const re = /<script\b[^>]*type\s*=\s*["']?application\/ld\+json["']?[^>]*>([\s\S]*?)<\/script>/gi;
-  for (const m of html.matchAll(re)) {
-    const text = m[1].replace(/^\s*<!--/, "").replace(/-->\s*$/, "").replace(/^\s*\/\/<!\[CDATA\[/, "").replace(/\/\/\]\]>\s*$/, "").trim();
-    if (!text) continue;
-    try {
-      out.push(JSON.parse(text));
-    } catch {
-      try {
-        out.push(JSON.parse(decodeEntities(text)));
-      } catch {
-        /* not JSON */
-      }
-    }
-  }
-  return out;
 }
 
 /**

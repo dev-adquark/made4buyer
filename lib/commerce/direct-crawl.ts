@@ -22,16 +22,16 @@
  * only affects "previous price" detection — the current price (JSON-LD, meta, Shopify JSON) is read
  * exactly as reliably as the Apify path reads it.
  */
-import { checkRobots } from "@/lib/pipeline/apify";
+import { checkRobots } from "@/lib/net/robots";
 import { safeFetch } from "@/lib/net/safe-fetch";
-import { decodeEntities, jsonLdBlocks, LOGO_USER_AGENT } from "./brand-logos";
+import { decodeEntities, jsonLdBlocks, LOGO_USER_AGENT } from "@/lib/net/page-parts";
 
 const PAGE_MAX_BYTES = 3_000_000;
 const PAGE_TIMEOUT_MS = 15_000;
 const SHOPIFY_JSON_MAX_BYTES = 1_000_000;
 const SHOPIFY_JSON_TIMEOUT_MS = 10_000;
 
-export type DirectPageResult = { ok: true; page: Record<string, unknown> } | { ok: false; code: string; reason: string };
+export type DirectPageResult = { ok: true; page: Record<string, unknown>; html: string } | { ok: false; code: string; reason: string };
 
 function stripTags(s: string): string {
   return s.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
@@ -118,6 +118,9 @@ async function fetchShopifyProductJson(finalUrl: string): Promise<{ product: unk
     const u = new URL(finalUrl);
     u.hash = "";
     jsUrl = `${u.origin}${u.pathname.replace(/\/+$/, "")}.js`;
+    // The same storefront as the page: without it a market chosen on the page URL would get another currency's amounts here.
+    const country = u.searchParams.get("country");
+    if (country && /^[a-z]{2}$/i.test(country)) jsUrl += `?country=${country}`;
   } catch {
     return { product: null, note: "could not build the product JSON URL" };
   }
@@ -141,10 +144,10 @@ async function fetchShopifyProductJson(finalUrl: string): Promise<{ product: unk
  * the rest of the commerce engine already uses); a disallowed or unreadable robots.txt refuses the
  * fetch rather than guessing.
  */
-export async function fetchDirectPage(url: string, label: "PRODUCT" | "LISTING" | "LINKED" = "PRODUCT"): Promise<DirectPageResult> {
+export async function fetchDirectPage(url: string, label: "PRODUCT" | "LISTING" | "LINKED" = "PRODUCT", opts: { maxBytes?: number } = {}): Promise<DirectPageResult> {
   const robots = await checkRobots(url).catch((error: unknown) => ({ allowed: false, reason: String(error).slice(0, 150) }));
   if (!robots.allowed) return { ok: false, code: "ROBOTS_DISALLOWED", reason: robots.reason ?? `robots.txt disallows ${url}` };
-  const res = await safeFetch(url, { headers: { "User-Agent": LOGO_USER_AGENT(), Accept: "text/html,application/xhtml+xml" }, timeoutMs: PAGE_TIMEOUT_MS, maxRedirects: 5, readBody: true, maxBytes: PAGE_MAX_BYTES });
+  const res = await safeFetch(url, { headers: { "User-Agent": LOGO_USER_AGENT(), Accept: "text/html,application/xhtml+xml" }, timeoutMs: PAGE_TIMEOUT_MS, maxRedirects: 5, readBody: true, maxBytes: opts.maxBytes ?? PAGE_MAX_BYTES });
   if (!res.ok || !res.body) return { ok: false, code: res.error ? res.error.kind : `HTTP_${res.status}`, reason: res.error?.message ?? `HTTP ${res.status}` };
   const html = res.body;
   const finalUrl = res.finalUrl;
@@ -183,5 +186,5 @@ export async function fetchDirectPage(url: string, label: "PRODUCT" | "LISTING" 
     shopifyNote,
     lang: /<html\b[^>]*\blang\s*=\s*["']([^"']+)["']/i.exec(html)?.[1] ?? null,
   };
-  return { ok: true, page };
+  return { ok: true, page, html };
 }

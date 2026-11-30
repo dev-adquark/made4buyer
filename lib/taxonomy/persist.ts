@@ -96,13 +96,27 @@ async function syncType(client: Client, reviewId: string, type: TagType, decisio
   }
 }
 
+/**
+ * Stores a classification. A stored category the classification keeps (no evidence either way) stays
+ * as it is, with its subcategory and price tier; so does the subcategory of an unchanged category.
+ */
 export async function persistClassification(reviewId: string, c: Classification, client: Client = db) {
+  const stored = await client.normalizedReview.findUniqueOrThrow({ where: { id: reviewId }, select: { categorySlug: true, subcategorySlug: true, classificationConfidence: true } });
+  if (c.kept) {
+    await syncType(client, reviewId, "INTENT", c.intents);
+    await syncType(client, reviewId, "PLATFORM", c.platforms);
+    return { categorySlug: stored.categorySlug, subcategorySlug: stored.subcategorySlug, confidence: stored.classificationConfidence };
+  }
+  const keptSub = !c.subcategory && c.category && c.category.slug === stored.categorySlug ? stored.subcategorySlug : null;
   await syncType(client, reviewId, "CATEGORY", c.category ? [c.category] : []);
-  await syncType(client, reviewId, "SUBCATEGORY", c.subcategory ? [c.subcategory] : []);
+  if (!keptSub) await syncType(client, reviewId, "SUBCATEGORY", c.subcategory ? [c.subcategory] : []);
   await syncType(client, reviewId, "INTENT", c.intents);
   await syncType(client, reviewId, "PLATFORM", c.platforms);
   await syncType(client, reviewId, "PRICE_TIER", c.priceTier ? [c.priceTier] : []);
-  return refreshReviewTaxonomy(reviewId, client);
+  const taxonomy = await refreshReviewTaxonomy(reviewId, client);
+  if (!keptSub || taxonomy.subcategorySlug || taxonomy.categorySlug !== stored.categorySlug) return taxonomy;
+  await client.normalizedReview.update({ where: { id: reviewId }, data: { subcategorySlug: keptSub } });
+  return { ...taxonomy, subcategorySlug: keptSub };
 }
 
 /** Denormalises the active primary category/subcategory onto the review row for fast public queries. */

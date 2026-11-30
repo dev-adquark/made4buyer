@@ -146,10 +146,10 @@ const schema = z.object({
   rating: z.number().min(0).max(100).optional(),
   ratingScale: z.number().positive().max(100).optional(),
   contentKind: z.enum(["REVIEW", "AI_GUIDE"]),
-  generation: z.record(z.unknown()).optional(),
+  generation: z.record(z.string(), z.unknown()).optional(),
   productUrl: httpUrl.optional(),
   availability: z.string().max(80).optional(),
-  sourceData: z.record(z.unknown()).optional(),
+  sourceData: z.record(z.string(), z.unknown()).optional(),
 });
 
 /**

@@ -426,7 +426,7 @@ test("hero: editorial statement, real collage, motion respects reduced motion", 
   await expect(collage).toBeVisible();
   // Clippings are real records: the latest review links to its page; with no fresh prices the deal clip says so.
   await expect(collage.locator('a.clip.photo[href^="/review/"]')).toHaveCount(1);
-  await expect(collage.locator(".clip.deal")).toContainText("No current prices yet");
+  await expect(collage.locator(".clip.deal")).toContainText("No current exact prices yet");
   await expect(full.getByRole("region", { name: "Running now" })).toBeVisible();
   await full.close();
   const reduced = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
@@ -459,10 +459,11 @@ test("go-live checks run read-only probes and report honestly", async () => {
   await page.getByRole("button", { name: "Run checks" }).click();
   await expect(page.getByRole("heading", { name: /Last run/ })).toBeVisible();
   const row = (name: string) => page.getByRole("row").filter({ has: page.getByRole("cell", { name, exact: true }) });
-  await expect(row("contentApi")).toContainText("OK");
-  // No affiliate provider is configured in E2E: the row honestly reports it as blocked (links stay plain).
-  await expect(row("affiliateProvider")).toContainText("BLOCKED_BY_ENVIRONMENT");
-  await expect(row("sovrn")).toHaveCount(0);
+  await expect(row("apify")).toContainText("OK");
+  // An unconfigured integration is honestly reported as blocked.
+  await expect(row("priceSearch")).toContainText("BLOCKED_BY_ENVIRONMENT");
+  // The unused Content API and affiliate provider are no longer probed.
+  for (const gone of ["contentApi", "affiliateProvider", "sovrn"]) await expect(row(gone)).toHaveCount(0);
   await expect(row("database")).toContainText("OK");
   // The test-only loopback flag is flagged, and unconfigured GSC is blocked, not "failed".
   await expect(row("environment")).toContainText("UNSAFE_ALLOW_LOOPBACK_FOR_TESTS");

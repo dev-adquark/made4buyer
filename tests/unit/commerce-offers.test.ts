@@ -58,10 +58,10 @@ describe("price freshness", () => {
   it("a stale price is never shown", () => {
     const now = Date.now();
     expect(offerIsFresh({ observedAt: new Date(now - HOUR), status: "FRESH" }, now)).toBe(true);
-    expect(offerIsFresh({ observedAt: new Date(now - 49 * HOUR), status: "FRESH" }, now)).toBe(false);
+    expect(offerIsFresh({ observedAt: new Date(now - 193 * HOUR), status: "FRESH" }, now)).toBe(false);
     expect(offerIsFresh({ observedAt: new Date(now - HOUR), status: "STALE" }, now)).toBe(false);
     expect(offerIsFresh({ observedAt: "not a date" }, now)).toBe(false);
-    expect(toPublicOffer(row({ observedAt: new Date(now - 72 * HOUR) }), now)).toMatchObject({ price: null, currency: null, availability: null });
+    expect(toPublicOffer(row({ observedAt: new Date(now - 216 * HOUR) }), now)).toMatchObject({ price: null, currency: null, availability: null });
     expect(toPublicOffer(row({ status: "STALE" }), now).price).toBeNull();
     expect(toPublicOffer(row(), now).price).toBe(999);
   });

@@ -219,6 +219,8 @@ hr.rule { border: 0; border-top: 1px solid var(--ink); margin: 0; }
 .btn[aria-busy="true"] { cursor: progress; }
 .btn[aria-busy="true"]::before { content: ""; width: 13px; height: 13px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin 0.7s linear infinite; }
 .btnrow { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 16px 0; }
+/* A long label (a product name inside a button) wraps instead of running past the screen edge. */
+.btnrow .btn { max-width: 100%; white-space: normal; text-align: center; overflow-wrap: anywhere; }
 .arrow-link { display: inline-flex; gap: 8px; align-items: baseline; font: 600 15px var(--f-ui); text-decoration: none; border-bottom: 1px solid currentColor; padding-bottom: 2px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
@@ -451,8 +453,9 @@ legend { font-weight: 700; padding: 0 6px; }
 .sec-head > .btn, .sec-head > .arrow-link { grid-column: 3; grid-row: 1; }
 /* Only elements the reveal script found BELOW the fold get .rv-pending (after hydration), so
    nothing in the first viewport is ever hidden: SSR HTML paints fully visible, with or without JS. */
-.mask-reveal.rv-pending { clip-path: inset(0 0 100% 0); transform: translateY(0.25em); transition: clip-path var(--t-slow) var(--ease), transform var(--t-slow) var(--ease); }
-.mask-reveal.rv-pending.in { clip-path: inset(-0.2em -0.2em -0.2em -0.2em); transform: none; }
+/* No clip-path here: a fully clipped element never intersects, so its observer would never fire. */
+.mask-reveal.rv-pending { opacity: 0; transform: translateY(0.25em); transition: opacity var(--t-slow) var(--ease), transform var(--t-slow) var(--ease); }
+.mask-reveal.rv-pending.in { opacity: 1; transform: none; }
 
 /* ── story layouts ────────────────────────────────────────────────────── */
 .lead-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 0 var(--gutter); }
@@ -592,14 +595,6 @@ legend { font-weight: 700; padding: 0 6px; }
 .skeleton { position: relative; overflow: hidden; background: var(--paper-2); }
 .skeleton::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.6), transparent); animation: shimmer 1.4s infinite; }
 @keyframes shimmer { to { transform: translateX(100%); } }
-.sk-card { list-style: none; }
-.sk-card .skeleton.img { aspect-ratio: 3 / 2; }
-.sk-lines { padding: 12px 0; display: grid; gap: 10px; }
-.sk-line { height: 13px; }
-.sk-line.w40 { width: 40%; }
-.sk-line.w60 { width: 60%; }
-.sk-line.w80 { width: 80%; }
-.sk-title { height: 64px; width: min(560px, 80%); }
 .error-panel { padding: 28px; background: var(--sheet); border: 1px solid var(--bad); box-shadow: inset 6px 0 0 var(--bad); }
 
 /* ── page heads (listing pages) ───────────────────────────────────────── */
@@ -711,7 +706,8 @@ legend { font-weight: 700; padding: 0 6px; }
 .sticky-offer .small { color: var(--on-dark-muted); }
 
 /* ── compare ──────────────────────────────────────────────────────────── */
-.compare-shell { border: 1px solid var(--ink); background: var(--sheet); overflow: clip; }
+/* Positioned: hidden labels inside the scrolling board (phones) must not widen the page. */
+.compare-shell { position: relative; border: 1px solid var(--ink); background: var(--sheet); overflow: clip; }
 .compare-head { position: sticky; top: var(--header-h); z-index: 20; display: grid; grid-template-columns: 200px repeat(var(--cols, 2), minmax(0, 1fr)); background: var(--sheet); border-bottom: 2px solid var(--ink); }
 .compare-head > div { padding: 14px 16px; border-left: 1px solid var(--rule); min-width: 0; }
 .compare-head > div:first-child { border-left: 0; display: flex; align-items: flex-end; }
@@ -762,8 +758,9 @@ legend { font-weight: 700; padding: 0 6px; }
 .match-bar .match-count { flex: 1 1 auto; display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); }
 .match-bar .match-count strong { color: var(--ink); font-weight: 700; }
 .match-restart { border-color: transparent !important; text-decoration: underline !important; }
-.match-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 0 8px; color: var(--muted); font: 400 14px/1.4 var(--f-ui); max-width: 78ch; }
-.match-legend .opt-tag { margin-left: 6px; }
+.match-legend { display: grid; gap: 8px; margin: 0 0 8px; color: var(--muted); font: 400 14px/1.4 var(--f-ui); max-width: 78ch; }
+.match-legend > span { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); gap: 10px; align-items: baseline; }
+.match-legend .opt-tag { justify-self: start; }
 .match-dept { margin-top: clamp(14px, 2vw, 24px); }
 .match-dept-name { margin: 0 0 10px; }
 .opt-tag { display: inline-block; align-self: flex-start; font: 600 10.5px/1 var(--f-mono); font-style: normal; letter-spacing: 0.07em; text-transform: uppercase; padding: 5px 7px; border: 1px solid currentColor; }
@@ -996,7 +993,7 @@ details summary { cursor: pointer; font-weight: 600; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
   .reveal.rv-pending { opacity: 1; transform: none; }
-  .mask-reveal.rv-pending { clip-path: none; transform: none; }
+  .mask-reveal.rv-pending { opacity: 1; transform: none; }
   .clip { transform: rotate(var(--rot, 0deg)); }
   .doc-figure .frame img { transform: none; }
   .cursor { display: none; }
@@ -1007,7 +1004,7 @@ details summary { cursor: pointer; font-weight: 600; }
 @media print {
   body::before, .masthead, .trust-strip, .ticker, .cursor, .sticky-offer, .palette-backdrop, .progress-bar { display: none !important; }
   .reveal.rv-pending { opacity: 1; transform: none; }
-  .mask-reveal.rv-pending { clip-path: none; transform: none; }
+  .mask-reveal.rv-pending { opacity: 1; transform: none; }
 }
 
 /* static pages: big editorial title, reading-width body */
@@ -1050,7 +1047,7 @@ details summary { cursor: pointer; font-weight: 600; }
 
 /* Touch targets ≥ 24 px (WCAG 2.5.8) for small inline links, without changing their look. */
 .arrow-link { min-height: 24px; align-items: center; }
-.breadcrumbs ol { row-gap: 4px; }
+.breadcrumbs ol { row-gap: 4px; align-items: center; }
 .breadcrumbs a { display: inline-flex; align-items: center; min-height: 24px; }
 
 /* Large decorative issue number: the category's ink shade keeps ≥ 3:1 contrast on the paper background. */
@@ -1059,16 +1056,17 @@ details summary { cursor: pointer; font-weight: 600; }
 /* ── Layout QA (presentation only) ─────────────────────────────────────── */
 /* Photo note: never wider than its image. On small row thumbnails it spans the image width. */
 .rep-tag { max-width: calc(100% - 12px); white-space: normal; text-align: right; }
-.review-card.row .rep-tag { left: 0; right: 0; bottom: 0; max-width: none; border-radius: 0; text-align: center; letter-spacing: 0; padding: 1px 2px; }
 /* Ticker links: 24px touch target, same row height. */
 .ticker-item { padding-block: 13px; }
-.ticker-item a { display: inline-flex; align-items: center; min-height: 24px; }
+/* position: relative keeps the hidden ": " inside the scrolling strip; otherwise it widens the whole page. */
+.ticker-item a { position: relative; display: inline-flex; align-items: center; gap: 14px; min-height: 24px; }
+.ticker-item a .label { font: 500 11px/1 var(--f-label, inherit); font-variation-settings: normal; letter-spacing: 0.08em; }
 /* Category issue panels: the title is sized to its panel (long words pushed panels into each other). */
 .issue-rail > li { container-type: inline-size; min-width: 0; }
 .issue-panel { min-width: 0; }
 .issue-panel h3 { font-size: clamp(30px, min(4.6vw, 13cqi), 72px); overflow-wrap: break-word; hyphens: auto; }
-/* Hero collage: the third category tag sits on the photo, not on the latest review's title; card padding reaches every line. */
-.collage > .clip.label ~ .clip.label ~ .clip.label { top: 26% !important; left: 8% !important; }
+/* Hero collage: the third category tag sits on the top edge of the photo, clear of the placeholder's name and the latest review's title; card padding reaches every line. */
+.collage > .clip.label ~ .clip.label ~ .clip.label { top: 3% !important; left: 8% !important; }
 .clip .clip-body { display: block; }
 /* Search palette: the input may shrink, so "Close" stays inside the panel on phones. */
 .palette-input input { min-width: 0; }
@@ -1087,13 +1085,6 @@ details summary { cursor: pointer; font-weight: 600; }
 .nav-progress[data-state="done"] { opacity: 0; transform: scaleX(1); transition: transform 0.15s ease-out, opacity 0.3s ease 0.15s; }
 @media (prefers-reduced-motion: reduce) { .nav-progress[data-state="run"] { transform: scaleX(0.6); transition: none; } .nav-progress[data-state="done"] { transition: opacity 0.2s; } }
 
-/* Loading mark (components/skeletons.tsx): three bars rising in turn, then the skeleton shimmer below. */
-.load-mark { display: flex; align-items: flex-end; gap: 5px; height: 28px; margin-bottom: 18px; }
-.load-mark i { width: 6px; height: 100%; background: var(--ink); border-radius: 2px; transform-origin: bottom; animation: load-bar 0.9s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
-.load-mark i:nth-child(2) { animation-delay: 0.12s; }
-.load-mark i:nth-child(3) { animation-delay: 0.24s; }
-@keyframes load-bar { 0%, 100% { transform: scaleY(0.3); opacity: 0.5; } 50% { transform: scaleY(1); opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .load-mark i { animation: none; transform: scaleY(0.7); } }
 
 /* Touch targets on phones and small tablets: links and buttons reach 40px tall. */
 @media (max-width: 767px) {
@@ -1101,4 +1092,9 @@ details summary { cursor: pointer; font-weight: 600; }
   .breadcrumbs a { padding-inline: 4px; }
   #mobile-menu a { display: flex; align-items: center; min-height: 44px; }
   .site-footer a { display: inline-block; padding-block: 10px; }
+  /* A link inside a sentence stays inline, so it keeps the paragraph's line spacing (the padding still widens its tap area). */
+  .site-footer .footer-disclosure a { display: inline; text-decoration: underline; }
 }
+
+/* Category placeholders carry words: shown whole, never cropped, zoomed or blended (every surface). */
+img[src*="placeholders"] { object-fit: contain !important; transform: none !important; }

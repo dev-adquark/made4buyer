@@ -1,4 +1,4 @@
-import { outboundBlocked } from "./outbound-block";
+import { hostPermitted, outboundBlocked } from "./outbound-block";
 import dns from "node:dns";
 import { Agent, fetch as undiciFetch, type Response } from "undici";
 import { config } from "@/lib/config";
@@ -176,6 +176,7 @@ export async function safeFetch(raw: string, options: SafeFetchOptions = {}): Pr
       if (!checked.url) return fail(checked.error);
       const url = checked.url;
       url.hash = "";
+      if (!hostPermitted(url)) return fail({ kind: "BLOCKED_HOST", message: `Host ${url.hostname} is not allowed for this job` });
       const key = url.toString();
       if (visited.has(key)) return fail({ kind: "REDIRECT_LOOP", message: `Redirect loop detected at ${url.host}` });
       visited.add(key);

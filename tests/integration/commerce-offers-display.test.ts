@@ -43,7 +43,7 @@ describe("commerce offers on public pages", () => {
   it("batch lookup (compare) returns exactly what the per-review lookup returns, in input order", async () => {
     const { review, product } = await publishedReviewWithProduct();
     await offer(product.id, {});
-    await offer(product.id, { seller: "Retailer", sellerType: "RETAILER", destinationUrl: "https://shop.retailer.test/p/fw13", price: 899, observedAt: new Date(Date.now() - 72 * HOUR) });
+    await offer(product.id, { seller: "Retailer", sellerType: "RETAILER", destinationUrl: "https://shop.retailer.test/p/fw13", price: 899, observedAt: new Date(Date.now() - 216 * HOUR) });
     expect(await freshOffersForReviews([])).toEqual([]);
     const [a, none, b] = await freshOffersForReviews([review.id, "missing-review-id", review.id]);
     expect(a).toEqual(await freshOffersForReview(review.id));
@@ -55,8 +55,8 @@ describe("commerce offers on public pages", () => {
   it("shows a fresh price with a plain link; a stale price is never shown", async () => {
     const { review, product } = await publishedReviewWithProduct();
     const fresh = await offer(product.id, {});
-    // Status FRESH but observed 72 h ago (window 48 h): never shown.
-    await offer(product.id, { seller: "Retailer", sellerType: "RETAILER", destinationUrl: "https://shop.retailer.test/p/fw13", price: 899, observedAt: new Date(Date.now() - 72 * HOUR) });
+    // Status FRESH but observed 216 h ago (window 192 h): never shown.
+    await offer(product.id, { seller: "Retailer", sellerType: "RETAILER", destinationUrl: "https://shop.retailer.test/p/fw13", price: 899, observedAt: new Date(Date.now() - 216 * HOUR) });
     // Marked STALE by the engine: never shown.
     await offer(product.id, { seller: "Other", sellerType: "RETAILER", destinationUrl: "https://other.test/p/fw13", price: 799, status: "STALE" });
 
@@ -78,7 +78,7 @@ describe("commerce offers on public pages", () => {
 
   it("drops the price once the observation ages out, and the deal status says so", async () => {
     const { review, product } = await publishedReviewWithProduct();
-    await offer(product.id, { observedAt: new Date(Date.now() - 49 * HOUR) });
+    await offer(product.id, { observedAt: new Date(Date.now() - 193 * HOUR) });
     expect(await freshOffersForReview(review.id)).toEqual([]);
     expect((await buildPageRenderModel(review.id)).offers).toEqual([]);
     expect(await publishedFreshOffers()).toEqual([]);

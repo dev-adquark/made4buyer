@@ -84,8 +84,8 @@ describe("review page display integrity", () => {
     // Link check found it broken: never shown.
     await offer(product.id, { seller: "Best Buy", sellerType: "RETAILER", destinationUrl: "https://www.bestbuy.com/site/framework-13/123.p", price: 949, linkStatus: "BROKEN" });
     await offer(product.id, { seller: "Newegg", sellerType: "RETAILER", destinationUrl: "https://www.newegg.com/p/fw13", price: 939, linkStatus: "OFF_SITE" });
-    // Observed 72 h ago (window 48 h): never shown.
-    await offer(product.id, { seller: "Micro Center", sellerType: "RETAILER", destinationUrl: "https://www.microcenter.com/product/fw13", price: 899, observedAt: new Date(Date.now() - 72 * HOUR) });
+    // Observed 216 h ago (window 192 h): never shown.
+    await offer(product.id, { seller: "Micro Center", sellerType: "RETAILER", destinationUrl: "https://www.microcenter.com/product/fw13", price: 899, observedAt: new Date(Date.now() - 216 * HOUR) });
     // No price and no currency: never a "$0" or "null" price.
     await offer(product.id, { seller: "B&H", sellerType: "RETAILER", destinationUrl: "https://www.bhphotovideo.com/c/product/fw13", price: null, currency: null, availability: "unknown" });
     // A price without a valid currency is not a price.
@@ -122,7 +122,7 @@ describe("review page display integrity", () => {
 
   it("without a fresh verified price shows the designed empty state and no Offer markup", async () => {
     const { review, product } = await seedReview();
-    await offer(product.id, { observedAt: new Date(Date.now() - 72 * HOUR) });
+    await offer(product.id, { observedAt: new Date(Date.now() - 216 * HOUR) });
     await offer(product.id, { destinationUrl: "https://frame.work/products/laptop13-b", linkStatus: "UNREACHABLE" });
     const markup = await html(ReviewPage({ params: Promise.resolve({ slug: review.slug }) }));
     const text = visibleText(markup);
@@ -157,7 +157,7 @@ describe("/deals: only official, verified, fresh offers", () => {
     // List price not higher than price.
     await offer(other.id, { destinationUrl: "https://frame.work/products/laptop16-b", price: 1399, listPrice: 1399 });
     // Stale, broken, non-USD: never listed.
-    await offer(other.id, { destinationUrl: "https://frame.work/products/laptop16-c", price: 1099, listPrice: 1499, observedAt: new Date(Date.now() - 49 * HOUR) });
+    await offer(other.id, { destinationUrl: "https://frame.work/products/laptop16-c", price: 1099, listPrice: 1499, observedAt: new Date(Date.now() - 193 * HOUR) });
     await offer(other.id, { destinationUrl: "https://frame.work/products/laptop16-d", price: 1199, listPrice: 1499, linkStatus: "BROKEN" });
     await offer(other.id, { destinationUrl: "https://frame.work/en-gb/products/laptop16", price: 1149, listPrice: 1499, currency: "GBP" });
     // A retailer drop on a product with no official-site confirmation: UNVERIFIED, not listed.
@@ -210,7 +210,7 @@ describe("/deals: only official, verified, fresh offers", () => {
 
   it("with nothing verified shows the empty state, never a fake card", async () => {
     const { product } = await seedReview();
-    await offer(product.id, { price: 799, listPrice: 999, observedAt: new Date(Date.now() - 72 * HOUR) });
+    await offer(product.id, { price: 799, listPrice: 999, observedAt: new Date(Date.now() - 216 * HOUR) });
     const markup = await html(DealsPage());
     const text = visibleText(markup);
     expect(text).toContain(NO_VERIFIED_OFFER);

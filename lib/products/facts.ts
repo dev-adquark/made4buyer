@@ -5,6 +5,7 @@
  * resolves to "conflicting" with no value rather than a guess. Pure; no I/O.
  */
 
+import { config } from "@/lib/config";
 import { CATEGORIES, CATEGORY_BY_SLUG } from "@/lib/taxonomy/definitions";
 import type { Fact, FactField, FactStatus, ResolvedFact, Volatility } from "./types";
 import { SOURCE_AUTHORITY } from "./types";
@@ -34,17 +35,9 @@ export function volatility(field: FactField): Volatility {
   return "LOW";
 }
 
-function envNum(name: string, fallback: number, min: number, max: number): number {
-  const raw = process.env[name]?.trim();
-  if (!raw) return fallback;
-  const value = Number(raw);
-  if (!Number.isFinite(value)) return fallback;
-  return Math.min(max, Math.max(min, value));
-}
-
 /** Oldest a fact of this volatility may be and still be shown. Env is read at call time. */
 export function maxAgeMs(v: Volatility): number {
-  if (v === "HIGH") return envNum("PRODUCT_PRICE_MAX_AGE_HOURS", 48, 1, 720) * HOUR_MS;
+  if (v === "HIGH") return config.commerce.priceMaxAgeHours() * HOUR_MS;
   if (v === "MEDIUM") return 30 * DAY_MS;
   return 365 * DAY_MS;
 }
@@ -57,9 +50,20 @@ function isStale(fact: Pick<Fact, "field" | "observedAt">, now: Date): boolean {
   return ageMs(fact, now) > maxAgeMs(volatility(fact.field));
 }
 
-/** True once a fact is past half its max age, so it is re-fetched before it goes stale. */
+/**
+ * HIGH-volatility facts keep their re-fetch cadence (half of at most 48 h) when the public window is
+ * longer: widening how long a price is shown never changes how often its page is fetched.
+ */
+const HIGH_REFRESH_CAP_MS = 48 * HOUR_MS;
+
+/** The age at which a fact of this volatility is due to be fetched again. */
+export function refreshAfterMs(v: Volatility): number {
+  return (v === "HIGH" ? Math.min(maxAgeMs(v), HIGH_REFRESH_CAP_MS) : maxAgeMs(v)) / 2;
+}
+
+/** True once a fact is due to be re-fetched, before it goes stale. */
 export function refreshDue(fact: Pick<Fact, "field" | "observedAt">, now: Date): boolean {
-  return ageMs(fact, now) > maxAgeMs(volatility(fact.field)) / 2;
+  return ageMs(fact, now) > refreshAfterMs(volatility(fact.field));
 }
 
 // ---------------------------------------------------------------------------

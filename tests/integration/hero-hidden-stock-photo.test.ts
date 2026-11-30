@@ -12,10 +12,8 @@ import { resetDb } from "../support/db";
 import { withEnv } from "../support/env";
 
 /**
- * Production case (Peak Design City Crescent 6L): a "sling bag" stock photo chosen just before the
- * relevance rule was tightened now fails it. Pages hide it and showed the luggage category photo
- * (a pile of suitcases), and the daily hero correction never picked the page up again. SAMPLE data;
- * a local Pexels stub, never the real API.
+ * A stored stock photo today's rule hides is replaced: on a product review by the placeholder (no stock
+ * photo at all), on an editorial article by an on-topic one. SAMPLE data; a local Pexels stub.
  */
 let stub: Awaited<ReturnType<typeof startStubServer>>;
 let restore: () => void;
@@ -31,11 +29,11 @@ afterAll(async () => {
 beforeEach(() => resetDb());
 
 let n = 0;
-async function review(productName: string, brand: string, categorySlug: string) {
+async function review(productName: string, brand: string, categorySlug: string, kind: "REVIEW" | "BUYING_GUIDE" = "REVIEW") {
   n++;
-  const r = await db.normalizedReview.create({ data: { source: "t", sourceId: `s${n}`, dedupeKey: `d${n}`, canonicalTitle: `${productName} Review`, slug: `r-${n}`, productName, brand, categorySlug, summary: "s", body: "b", kind: "REVIEW", status: "PUBLISHED", publishedAt: new Date() } });
+  const r = await db.normalizedReview.create({ data: { source: "t", sourceId: `s${n}`, dedupeKey: `d${n}`, canonicalTitle: `${productName} Review`, slug: `r-${n}`, productName, brand, categorySlug, summary: "s", body: "b", kind, status: "PUBLISHED", publishedAt: new Date() } });
   const e = await db.productEntity.create({ data: { slug: `e-${n}`, name: productName, matchKey: `k-${n}`, brand } });
-  await db.contentEntity.create({ data: { normalizedReviewId: r.id, productEntityId: e.id, role: "PRIMARY", confidence: 0.95, source: "AUTO" } });
+  if (kind === "REVIEW") await db.contentEntity.create({ data: { normalizedReviewId: r.id, productEntityId: e.id, role: "PRIMARY", confidence: 0.95, source: "AUTO" } });
   return r;
 }
 async function plantStock(reviewId: string, photoId: number, altText: string, verifiedAt: Date) {
@@ -49,32 +47,34 @@ const SLING = productTypeTopic({ productName: "Peak Design City Crescent 6L" })!
 const HIDDEN_ALT = "Hiker with a backpack and a small sling bag on a mountain trail";
 const CHOSEN_AT = new Date("2026-10-06T09:56:02Z");
 
-describe("a stored stock photo that fails today's relevance rule is replaced (Peak Design City Crescent 6L)", () => {
-  it("is hidden by the display guard, so the page falls back to the category photo", async () => {
+describe("a stored stock photo that may not be shown is replaced", () => {
+  it("a product review hides it and hero correction stores the placeholder", async () => {
     const r = await review("Peak Design City Crescent 6L", "Peak Design", "luggage-travel");
-    expect(SLING.key).toBe("product-type:sling");
-    expect(photoMatchesTopic(HIDDEN_ALT, SLING)).toBe(false);
-    expect(stockPhotoStillRelevant(HIDDEN_ALT, { productName: r.productName, title: r.canonicalTitle, categorySlug: r.categorySlug, singleProduct: true, imageType: "illustrative-product-type", searchQuery: "sling bag" })).toBe(false);
-    await plantStock(r.id, 39969329, HIDDEN_ALT, CHOSEN_AT);
+    expect(stockPhotoStillRelevant(HIDDEN_ALT, { productName: r.productName, title: r.canonicalTitle, categorySlug: r.categorySlug, singleProduct: true })).toBe(false);
+    const hidden = await plantStock(r.id, 39969329, HIDDEN_ALT, CHOSEN_AT);
     expect((await buildPageRenderModel(r.id)).image.isFallback).toBe(true);
+    const card = (await publishedReviews(1)).rows.find((x) => x.id === r.id)!;
+    expect(cardImage(card)).toMatchObject({ isFallback: true });
+    await runHeroCorrection("test", { now: Date.parse("2026-10-09T09:55:00Z") });
+    const now = await db.imageAsset.findFirstOrThrow({ where: { normalizedReviewId: r.id, isPrimary: true } });
+    expect(now.id).not.toBe(hidden.id);
+    expect(now).toMatchObject({ sourceType: "PLACEHOLDER", isFallback: true });
   });
 
-  it("hero correction re-selects it and stores an on-topic sling photo; the hero and every card use it", async () => {
-    const r = await review("Peak Design City Crescent 6L", "Peak Design", "luggage-travel");
+  it("an article replaces an off-topic photo with an on-topic one; the hero and cards use it", async () => {
+    expect(SLING.key).toBe("product-type:sling");
+    expect(photoMatchesTopic(HIDDEN_ALT, SLING)).toBe(false);
+    const r = await review("Sling bags", "Peak Design", "luggage-travel", "BUYING_GUIDE");
     const hidden = await plantStock(r.id, 39969329, HIDDEN_ALT, CHOSEN_AT);
     const out = await runHeroCorrection("test", { now: Date.parse("2026-10-09T09:55:00Z") });
     expect(out.items.map((i) => i.slug)).toContain(r.slug);
     const now = await db.imageAsset.findFirstOrThrow({ where: { normalizedReviewId: r.id, isPrimary: true } });
     expect(now.id).not.toBe(hidden.id);
-    expect(now).toMatchObject({ sourceType: "ENRICHMENT_SERVICE", subject: "ILLUSTRATIVE", imageType: "illustrative-product-type", licenseState: "VERIFIED", isFallback: false });
+    expect(now).toMatchObject({ sourceType: "ENRICHMENT_SERVICE", subject: "ILLUSTRATIVE", imageType: "illustrative-category", isFallback: false });
     expect(photoMatchesTopic(now.altText ?? "", SLING)).toBe(true);
-    expect(now.altText).not.toMatch(/suitcase/i);
-    // Hero (render model) and the review card (category, brand, search and /reviews grids) show it.
-    const m = await buildPageRenderModel(r.id);
-    expect(m.image).toMatchObject({ isFallback: false, subject: "ILLUSTRATIVE", alt: now.altText });
+    expect((await buildPageRenderModel(r.id)).image).toMatchObject({ isFallback: false, subject: "ILLUSTRATIVE", alt: now.altText });
     const card = (await publishedReviews(1)).rows.find((x) => x.id === r.id)!;
     expect(cardImage(card)).toMatchObject({ isFallback: false, alt: now.altText });
-    // Idempotent: the corrected page is not picked up again.
     const again = await runHeroCorrection("test", { now: Date.parse("2026-10-09T10:30:00Z") });
     expect(again.items.map((i) => i.slug)).not.toContain(r.slug);
   });
@@ -89,7 +89,7 @@ describe("a stored stock photo that fails today's relevance rule is replaced (Pe
   });
 
   it("a stored cocktail photo is re-selected by hero correction and replaced", async () => {
-    const r = await review("Peak Design City Crescent 6L", "Peak Design", "luggage-travel");
+    const r = await review("Sling bags", "Peak Design", "luggage-travel", "BUYING_GUIDE");
     const bad = await plantStock(r.id, 36016736, "Glass of Singapore Sling with pineapple garnish beside a Raffles bag.", new Date("2026-10-09T11:23:21Z"));
     await runHeroCorrection("test", { now: Date.parse("2026-10-09T12:00:00Z") });
     const now = await db.imageAsset.findFirstOrThrow({ where: { normalizedReviewId: r.id, isPrimary: true } });
@@ -98,7 +98,7 @@ describe("a stored stock photo that fails today's relevance rule is replaced (Pe
   });
 
   it("leaves a stock photo that still passes the rule untouched (only incorrect placements change)", async () => {
-    const r = await review("Peak Design City Crescent 12L", "Peak Design", "luggage-travel");
+    const r = await review("Sling bags", "Peak Design", "luggage-travel", "BUYING_GUIDE");
     const ok = await plantStock(r.id, 10669656, "Fashion-forward outfit featuring a blue blazer and a striking yellow sling bag.", CHOSEN_AT);
     const out = await runHeroCorrection("test", { now: Date.parse("2026-10-09T09:55:00Z") });
     expect(out.items.map((i) => i.slug)).not.toContain(r.slug);

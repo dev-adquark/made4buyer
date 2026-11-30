@@ -69,7 +69,7 @@ async function seed() {
   const fw13 = await product("laptop13", "Framework Laptop 13", "FRA-L13", 999, primary.productEntityId);
   await offer(fw13.id, fw13.canonicalUrl, { price: 799, listPrice: 999 });
   const desk = await product("desktop", "Framework Desktop", "FRA-DT", 1299);
-  await offer(desk.id, desk.canonicalUrl, { price: 1099, listPrice: 1299, observedAt: new Date(Date.now() - 72 * HOUR) });
+  await offer(desk.id, desk.canonicalUrl, { price: 1099, listPrice: 1299, observedAt: new Date(Date.now() - 216 * HOUR) });
   const l16 = await product("laptop16", "Framework Laptop 16", "FRA-L16", null);
   await offer(l16.id, l16.canonicalUrl, { price: 1399, listPrice: null });
 

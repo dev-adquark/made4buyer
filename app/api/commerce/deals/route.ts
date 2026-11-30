@@ -41,7 +41,7 @@ const publicDrop = (d: PriceDrop) => ({
 
 /**
  * GET /api/commerce/deals — public, read-only: the ACTIVE price drops /deals
- * shows (officialDeals(): the same cached data and the same 48 h price window). Rate-limited per IP.
+ * shows (officialDeals(): the same cached data and the same price window). Rate-limited per IP.
  */
 export async function GET(req: Request) {
   if (!memoryRateLimit(`commerce-deals:${clientIp(req) ?? "unknown"}`, LIMIT_PER_MINUTE, 60_000)) {

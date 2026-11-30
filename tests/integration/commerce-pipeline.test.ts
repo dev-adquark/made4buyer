@@ -284,13 +284,13 @@ describe("commerce product runs", () => {
     expect(await db.commerceRun.count({ where: { status: "SKIPPED" } })).toBe(2);
   });
 
-  it("marks offers stale after 48 hours without deleting them", async () => {
+  it("marks offers stale after the 192-hour window without deleting them", async () => {
     const brand = await addBrand();
     await addEntity("Breville Barista Express", "breville-barista-express");
     const now = new Date();
     await crawl(brand, [item()], now);
-    expect(await markStaleOffers(new Date(now.getTime() + 47 * 3_600_000))).toBe(0);
-    expect(await markStaleOffers(new Date(now.getTime() + 49 * 3_600_000))).toBe(1);
+    expect(await markStaleOffers(new Date(now.getTime() + 191 * 3_600_000))).toBe(0);
+    expect(await markStaleOffers(new Date(now.getTime() + 193 * 3_600_000))).toBe(1);
     expect(await db.commerceOffer.findFirstOrThrow()).toMatchObject({ status: "STALE", price: 599.95 });
   });
 
@@ -310,6 +310,17 @@ describe("commerce product runs", () => {
     const f = await db.productFact.findFirstOrThrow({ where: { field: "price" } });
     expect(f.discoveredAt!.toISOString()).toBe(first.toISOString());
     expect(f.verifiedAt!.toISOString()).toBe(later.toISOString());
+  });
+
+  it("processing stored pages again is not a new check: the price keeps the time it was read", async () => {
+    const brand = await addBrand();
+    await addEntity("Breville Barista Express", "breville-barista-express");
+    const read = new Date("2026-10-06T08:00:00Z");
+    const { started } = await crawl(brand, [item()], read);
+    await db.commerceRawRecord.updateMany({ data: { fetchedAt: read } });
+    await db.commerceRun.update({ where: { id: started.runId }, data: { status: "SUCCEEDED" } });
+    expect(await collectCommerceRuns("test", new Date("2026-10-20T08:00:00Z"))).toMatchObject({ collected: 1 });
+    expect((await db.commerceOffer.findFirstOrThrow()).observedAt.toISOString()).toBe(read.toISOString());
   });
 
   it("keeps a previous value when the page no longer states it", async () => {

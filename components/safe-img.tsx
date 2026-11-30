@@ -6,7 +6,7 @@ import type { ResponsiveOptions } from "@/lib/util/image-url";
 
 type Props = Omit<React.ImgHTMLAttributes<HTMLImageElement>, "src"> & {
   src: string;
-  /** Other relevant images, tried in order when `src` fails (e.g. the category's licensed photo). */
+  /** Other relevant images, tried in order when `src` fails. */
   alternates?: string[];
   /** Our placeholder graphic: shown only when `src` and every alternate failed. */
   fallback: string;
@@ -26,8 +26,7 @@ type Props = Omit<React.ImgHTMLAttributes<HTMLImageElement>, "src"> & {
  * <img> served through the Next.js image optimizer when it is on (same-origin /_next/image: AVIF/WebP,
  * widths sized by `sizes`, no third-party cookies), else the source CDN's own srcset. Always carries
  * width/height (no layout shift). When an image fails it retries the original (editorial images
- * only), then moves to the next candidate (`alternates`: e.g. the stored representative photo, the
- * category's licensed photo), and only when every candidate failed shows our placeholder graphic.
+ * only), then moves to the next candidate (`alternates`), and only when every candidate failed shows our placeholder graphic.
  */
 export default function SafeImg({ src, alternates, fallback, alt, responsive, sizes, width, height, priority, fit, focal, allowDirect = true, loading, fetchPriority, decoding = "async", style, ...rest }: Props) {
   // Candidates in order: the image, then each distinct alternate. Past the last one: the placeholder.

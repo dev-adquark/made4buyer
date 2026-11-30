@@ -71,22 +71,51 @@ export function namesSeveralProducts(fileTitle: string, productName: string, bra
   return naming.length > 1;
 }
 
+/** "S26+" and "S26 Plus" are the same model ("A + B" stays a list). */
+const spellPlus = (v: string) => v.replace(/([a-z0-9])\+(?!\s*[a-z0-9])/gi, "$1 plus ");
+
+// Words that make it another model (an edition or a size), or a picture of something that is not the product itself.
+const OTHER_MODEL = new Set("pro max ultra plus mini lite xl xs xxl fe se fold flip classic edge air neo slim compact duo prime elite premium deluxe junior jr large small medium".split(" "));
+const NOT_THE_ITEM = new Set("box boxes boxed packaging package packages unboxing carton case cases cover sleeve charger cable manual dummy replica mockup".split(" "));
+const SIZE = /^\d+(\.\d+)?(mm|cm|inch|in|gb|tb|ml|oz|l)$/;
+
+/**
+ * True when a title that names the product also carries an edition, model, size or packaging word
+ * the product's own name lacks ("Pixel 10 Pro XL" for the Pixel 10). A title that does not carry
+ * the product's name as a phrase is not judged here (fileTitleMatches rejects it anyway).
+ */
+export function namesAnotherModel(fileTitle: string, productName: string, brand: string | null | undefined): boolean {
+  const words = tokenize(spellPlus(cleanTitle(fileTitle)));
+  const name = spellPlus(productName);
+  const phrase = tokenize(stripLeadingBrand(name, brand)).join(" ");
+  if (!phrase || !` ${words.join(" ")} `.includes(` ${phrase} `)) return false;
+  const own = new Set([...tokenize(name), ...tokenize(brand ?? "")]);
+  return words.some((w, i) => !own.has(w) && (OTHER_MODEL.has(w) || NOT_THE_ITEM.has(w) || SIZE.test(w) || (!/^(0\d*|[45]g)$/.test(w) && isModelToken(w, words[i - 1]))));
+}
+
+/** A stored Commons photo whose file title shows it is another model, or several products. */
+export function commonsPhotoOfAnotherProduct(url: string | null | undefined, productName: string, brand?: string | null): boolean {
+  const title = commonsFileTitle(url);
+  return Boolean(title && (namesAnotherModel(title, productName, brand) || namesSeveralProducts(title, productName, brand)));
+}
+
 /** True when a Commons file title names exactly this product (and only it). */
 export function fileTitleMatches(fileTitle: string, productName: string, brand: string | null | undefined): boolean {
   if (!brand) return false;
-  const title = ` ${tokenize(cleanTitle(fileTitle)).join(" ")} `;
+  const title = ` ${tokenize(spellPlus(cleanTitle(fileTitle))).join(" ")} `;
+  const name = spellPlus(productName);
   const brandTokens = tokenize(brand);
   if (!brandTokens.length || !title.includes(` ${brandTokens.join(" ")} `)) return false;
-  const tokens = distinctiveTokens(productName, brand);
+  const tokens = distinctiveTokens(name, brand);
   if (!tokens.length || !tokens.every((t) => title.includes(` ${t} `))) return false;
   // Numbers in the product name (model, generation, size) must all appear too.
-  const numbers = tokenize(productName).filter((t) => /\d/.test(t));
+  const numbers = tokenize(name).filter((t) => /\d/.test(t));
   if (!numbers.every((n) => title.includes(` ${n} `))) return false;
   // …as the product's own phrase, in order: "Google Pixel Fold, shown in Shibuya Stream 11" has
   // "pixel" and "11" but is not a photo of the Pixel 11.
-  const phrase = tokenize(stripLeadingBrand(productName, brand)).join(" ");
+  const phrase = tokenize(stripLeadingBrand(name, brand)).join(" ");
   if (!phrase || !title.includes(` ${phrase} `)) return false;
-  if (conflictingVersion(title, productName, brand, tokens)) return false;
+  if (conflictingVersion(title, name, brand, tokens) || namesAnotherModel(fileTitle, productName, brand)) return false;
   return !namesSeveralProducts(fileTitle, productName, brand);
 }
 

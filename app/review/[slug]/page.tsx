@@ -7,8 +7,11 @@ import DealImpression from "@/components/deal-impression";
 import JsonLd from "@/components/json-ld";
 import { KindPill, kindNoun, ReviewGrid } from "@/components/review-card";
 import { ParallaxFigure, SectionNav } from "@/components/review-chrome";
+import { CATEGORY_BY_SLUG } from "@/lib/taxonomy/definitions";
+import { specRows } from "@/lib/taxonomy/spec-schema";
 import { themeStyle } from "@/lib/taxonomy/themes";
-import { placeholderPath } from "@/lib/pipeline/images";
+import { categoryPhotoFits, placeholderPath } from "@/lib/pipeline/images";
+import { shownKind } from "@/lib/public/content-kind";
 import { categoryFallbackPhoto } from "@/lib/public/category-images";
 import { heroImage } from "@/lib/images/hero-image";
 import SponsoredSlot from "@/components/sponsored-slot";
@@ -17,7 +20,8 @@ import { buildPageRenderModel, currentProductData, dedupeRetailerLinks, RENDER_M
 import { displayDate, displayNumber, displayText, displayUrl, NO_VERIFIED_PRICE } from "@/lib/public/display";
 import { freshOffersForReview, offerIsFresh, type PublicOffer } from "@/lib/public/offers";
 import { brandPageEligible, latestByKind, relatedReviews } from "@/lib/public/queries";
-import { availabilityLabel, dateline, money, shortDate } from "@/lib/util/format";
+import { comparisonFor } from "@/lib/public/compare-data";
+import { availabilityLabel, checkedAtUtc, dateline, money, shortDate } from "@/lib/util/format";
 import { made4buyersCanonicalUrl, MADE4BUYERS_SITE_URL, MADE4BUYERS_SOURCE_NAME } from "@/lib/public/source-attribution";
 
 export const revalidate = 3600;
@@ -34,7 +38,9 @@ const loadPage = cache(async (slug: string) => {
   if (!review || review.status !== "PUBLISHED") return null;
   // A model stored before the current version (e.g. without text rights) is rebuilt, never trusted.
   const stored = review.renderModel?.version === RENDER_MODEL_VERSION ? (review.renderModel.model as PageRenderModel) : undefined;
-  const model = stored ?? (await buildPageRenderModel(review.id));
+  const built = stored ?? (await buildPageRenderModel(review.id));
+  // A model stored while a round-up still counted as a review is read as the article it is.
+  const model: PageRenderModel = shownKind({ kind: built.kind, canonicalTitle: built.title }) === built.kind ? built : { ...built, kind: "BUYING_GUIDE", rating: null, retailerLinks: [] };
   return { review, model };
 });
 
@@ -150,6 +156,15 @@ function pullQuote(paragraphs: string[]): { text: string; after: number } | null
   return null;
 }
 
+/** A price read from a shopping listing: its link opens that listing, not the seller's own page, and the button says so. */
+function viaGoogleShopping(url: string | null | undefined): boolean {
+  try {
+    return /(^|\.)google\.com$/.test(new URL(url ?? "").hostname);
+  } catch {
+    return false;
+  }
+}
+
 export default async function ReviewPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const page = await loadPage(slug);
@@ -157,7 +172,12 @@ export default async function ReviewPage({ params }: { params: Promise<{ slug: s
   const { review, model: m } = page;
   const isGuide = m.kind === "AI_GUIDE";
   const [liveOffers, related, brand, guidesRaw, categoryPhoto] = await Promise.all([m.kind === "REVIEW" ? freshOffersForReview(review.id) : Promise.resolve([]), relatedReviews(review, 3), brandPageEligible(review.brandSlug), m.category ? latestByKind("AI_GUIDE", 4, m.category.slug) : Promise.resolve([]), categoryFallbackPhoto(m.category?.slug).catch(() => null)]);
-  const hero = heroImage(m.image, categoryPhoto);
+  // A category photo may stand in on editorial pages only, never for a single product.
+  const singleProduct = m.kind === "REVIEW" || Boolean(m.products?.some((p) => p.role === "PRIMARY"));
+  const fits = categoryPhoto && categoryPhotoFits(categoryPhoto.alt, { productName: m.productName, title: m.title, categorySlug: m.category?.slug, subcategorySlug: m.subcategory?.slug, singleProduct });
+  const hero = heroImage(m.image, fits ? categoryPhoto : null);
+  // Compare links open a comparison that has at least two products; none is offered otherwise.
+  const compareIds = m.kind === "REVIEW" ? await comparisonFor(review.id, related.map((r) => r.id)) : [];
   const guides = guidesRaw.filter((g) => g.id !== review.id).slice(0, 3);
   const crumbs: Crumb[] = [{ name: "Home", href: "/" }];
   if (m.category) crumbs.push({ name: m.category.name, href: `/category/${m.category.slug}` });
@@ -207,8 +227,8 @@ export default async function ReviewPage({ params }: { params: Promise<{ slug: s
   const categoryLevel = (!m.products?.some((p) => p.role === "PRIMARY") && isGuide) || m.kind === "BUYING_GUIDE" || m.kind === "COMPARISON";
   const compared = (m.products ?? []).filter((p) => p.role === "COMPARED" || p.role === "MENTIONED").map((p) => p.name);
   const same = (a: string | null | undefined, b: string | null | undefined) => Boolean(a && b && a.trim().toLowerCase() === b.trim().toLowerCase());
-  const typeName = m.subcategory?.name ?? fact("Type");
-  const platformApplies = pd ? pd.platform !== "NOT_APPLICABLE" : Boolean(m.platforms.length || fact("Platform"));
+  const typeName = fact("Type") ?? m.subcategory?.name ?? null;
+  const platformApplies = Boolean(m.category && CATEGORY_BY_SLUG.get(m.category.slug)?.platforms.length);
   // A stated price fact is shown only with a valid ISO currency (money() returns null otherwise).
   const priceText = pd?.fields.price ? money(Number(pd.fields.price.value), pd.fields.price.unit ?? (pd.fields.currency?.value as string | undefined) ?? null) : null;
   type Row = [label: string, value: string | null, note?: string | null];
@@ -234,10 +254,10 @@ export default async function ReviewPage({ params }: { params: Promise<{ slug: s
         // Only from a current, verified price against the category's published bands (methodology in Admin).
         ["Price tier", pd?.priceTier ? pd.priceTier.tier.charAt(0).toUpperCase() + pd.priceTier.tier.slice(1) : null, pd?.priceTier ? pd.priceTier.methodology : null],
         ...(priceText ? [["Price", priceText, via("price")] as Row] : []),
-        ...(["availability", "capacity", "weight", "dimensions", "color", "material", "warranty"] as const).flatMap((k) => (pv(k) ? [[k[0].toUpperCase() + k.slice(1), pv(k), via(k)] as Row] : [])),
+        ...(pv("availability") ? [["Availability", pv("availability"), via("availability")] as Row] : []),
+        // The category's own specification rows (lib/taxonomy/spec-schema.ts), never on an article; the operating system is already under Platform.
+        ...specRows({ category: m.category?.slug, subcategory: m.subcategory?.slug, fields: isGuide ? null : pd?.fields }).flatMap((r) => (r.value && r.source && !(platformApplies && r.source === "operatingSystem") ? [[r.label, r.value, via(r.source)] as Row] : [])),
       ];
-  // Device rows appear only when a source stated them.
-  if (!categoryLevel && m.category && ["laptops", "phones", "tablets"].includes(m.category.slug)) for (const label of ["Processor", "Memory", "Display", "Battery"]) if (fact(label)) specs.push([label, fact(label)]);
   // A row with nothing to say is left out (never "Not available"); the section hides when empty.
   const shownSpecs = specs.flatMap(([label, value, note]) => {
     const v = displayText(value);
@@ -246,13 +266,13 @@ export default async function ReviewPage({ params }: { params: Promise<{ slug: s
   const quote = pullQuote(m.bodyParagraphs);
   const considerations = m.category && (m.intents.length > 0 || m.platforms.length > 0 || m.priceTier);
   const sections = [
-    { id: "review", label: isGuide || m.kind === "BUYING_GUIDE" ? "Guide" : m.kind === "COMPARISON" ? "Comparison" : "Review" },
+    { id: "review", label: isGuide || m.kind === "BUYING_GUIDE" ? "Article" : m.kind === "COMPARISON" ? "Comparison" : "Review" },
     ...(m.products?.length ? [{ id: "products", label: m.kind === "COMPARISON" ? "Products compared" : "Product" }] : []),
     ...(shownSpecs.length ? [{ id: "facts", label: "Key facts" }] : []),
     ...(considerations ? [{ id: "considerations", label: "Buying considerations" }] : []),
     { id: "deal", label: "Where to buy" },
     ...(related.length ? [{ id: "alternatives", label: "Alternatives" }] : []),
-    ...(guides.length ? [{ id: "guides", label: "Guides" }] : []),
+    ...(guides.length ? [{ id: "guides", label: "Articles" }] : []),
   ];
 
   return (
@@ -268,19 +288,21 @@ export default async function ReviewPage({ params }: { params: Promise<{ slug: s
             <div>
               <div className="meta-row">
                 {m.category && <span className="cat-tag">{m.category.name}</span>}
-                <KindPill kind={m.kind} articleType={m.articleType} contentRewritten={m.contentRewritten} />
+                <KindPill kind={m.kind} contentRewritten={m.contentRewritten} />
               </div>
               <h1>{m.title}</h1>
               {summary && <p className="lede">{summary}</p>}
               <div className="btnrow">
                 {bestPrice ? (
                   <a className="btn primary" href="#deal" data-cursor="Prices">
-                    {`See prices, from ${bestPrice}`}
+                    {`See prices, from ${bestPrice}${best && dateline(best.observedAt) ? `, checked ${dateline(best.observedAt)}` : ""}`}
                   </a>
                 ) : null}
-                <Link className="btn" href={`/compare?ids=${review.id}`} data-cursor="Compare">
-                  Compare with others
-                </Link>
+                {compareIds.length >= 2 && (
+                  <Link className="btn" href={`/compare?ids=${compareIds.join(",")}`} data-cursor="Compare">
+                    Compare with others
+                  </Link>
+                )}
               </div>
             </div>
             <ParallaxFigure src={hero.url} alternates={hero.alternates} fallback={placeholderPath(m.category?.slug)} alt={hero.alt} width={hero.width} height={hero.height} caption={hero.caption} captionUrl={hero.captionUrl} representative={hero.representative} />
@@ -315,12 +337,12 @@ export default async function ReviewPage({ params }: { params: Promise<{ slug: s
             )}
             <div>
               <dt>Rating</dt>
-              <dd>{rating ? `${rating.value} / ${rating.scale}${excerptCitation && sourceName ? `, by ${sourceName}` : ""}` : <span className="na">{isGuide ? "Guides are never rated" : "Not rated"}</span>}</dd>
+              <dd>{rating ? `${rating.value} / ${rating.scale}${excerptCitation && sourceName ? `, by ${sourceName}` : ""}` : <span className="na">{isGuide ? "Articles are never rated" : "Not rated"}</span>}</dd>
             </div>
             {m.kind === "REVIEW" && (
               <div>
                 <dt>Price</dt>
-                <dd>{best && bestPrice ? [bestPrice, displayText(best.seller) && `at ${best.seller}`, dateline(best.observedAt) && `checked ${dateline(best.observedAt)}`].filter(Boolean).join(" ").replace(/ checked/, ", checked") : <span className="na">{NO_VERIFIED_PRICE}</span>}</dd>
+                <dd>{best && bestPrice ? [[bestPrice, displayText(best.seller) && `at ${best.seller}`].filter(Boolean).join(" "), dateline(best.observedAt) && `checked ${dateline(best.observedAt)}`].filter(Boolean).join(", ") : <span className="na">{NO_VERIFIED_PRICE}</span>}</dd>
               </div>
             )}
           </dl>
@@ -331,13 +353,13 @@ export default async function ReviewPage({ params }: { params: Promise<{ slug: s
         <article className="doc-main">
           <section id="review" aria-labelledby="review-heading">
             <h2 id="review-heading" className="visually-hidden">
-              {isGuide ? "Guide" : "Review"}
+              {isGuide || m.kind === "BUYING_GUIDE" ? "Article" : m.kind === "COMPARISON" ? "Comparison" : "Review"}
             </h2>
             {isGuide ? null : (
               <aside className="kind-banner review" aria-label="About this review">
                 <div>
                   <strong>
-                    {m.kind === "COMPARISON" ? "Comparison" : m.kind === "BUYING_GUIDE" ? "Buying guide" : "Review"}.
+                    {m.kind === "COMPARISON" ? "Comparison" : m.kind === "BUYING_GUIDE" ? "Article" : "Review"}.
                   </strong>
                   We organize review information for buyers, and show prices only while recently checked.
                 </div>
@@ -375,7 +397,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ slug: s
                   {quote && i === quote.after && (
                     <blockquote className="pullquote" aria-hidden="true">
                       <p style={{ margin: 0, fontSize: "inherit", lineHeight: "inherit" }}>{quote.text}</p>
-                      <footer>{isGuide ? "From this guide" : "From this review"}</footer>
+                      <footer>{isGuide ? "From this article" : "From this review"}</footer>
                     </blockquote>
                   )}
                 </Fragment>
@@ -513,17 +535,19 @@ export default async function ReviewPage({ params }: { params: Promise<{ slug: s
             <section id="alternatives" aria-labelledby="alt-heading">
               <h2 id="alt-heading">Alternatives to consider</h2>
               <ReviewGrid reviews={related} />
-              <div className="btnrow">
-                <Link className="btn primary" href={`/compare?ids=${[review.id, ...related.slice(0, 2).map((r) => r.id)].join(",")}`}>
-                  Compare {m.productName} with these
-                </Link>
-              </div>
+              {compareIds.length >= 2 && (
+                <div className="btnrow">
+                  <Link className="btn primary" href={`/compare?ids=${compareIds.join(",")}`}>
+                    Compare {m.productName} with similar products
+                  </Link>
+                </div>
+              )}
             </section>
           )}
 
           {guides.length > 0 && (
             <section id="guides" aria-labelledby="guides-heading">
-              <h2 id="guides-heading">Related buying guides</h2>
+              <h2 id="guides-heading">Related articles</h2>
               <ReviewGrid reviews={guides} />
             </section>
           )}
@@ -568,7 +592,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ slug: s
                               {shortDate(o.observedAt) && (
                                 <>
                                   {" "}
-                                  · checked <time dateTime={o.observedAt}>{shortDate(o.observedAt)}</time>
+                                  · checked <time dateTime={o.observedAt}>{checkedAtUtc(o.observedAt)}</time>
                                 </>
                               )}
                             </div>
@@ -576,7 +600,8 @@ export default async function ReviewPage({ params }: { params: Promise<{ slug: s
                           {money(o.price, o.currency) && availabilityLabel(o.availability) && <div className="small muted">{availabilityLabel(o.availability)}</div>}
                         </div>
                         <a className="btn small" href={`/go/${o.id}`} rel={o.affiliated ? "sponsored nofollow noopener" : "nofollow noopener"} target="_blank">
-                          View<span className="visually-hidden"> {m.productName} at {o.seller} (opens in a new tab)</span>
+                          {viaGoogleShopping(o.url) ? "View on Google Shopping" : "View"}
+                          <span className="visually-hidden"> {m.productName} at {o.seller}{viaGoogleShopping(o.url) ? ", listed on Google Shopping" : ""} (opens in a new tab)</span>
                         </a>
                       </div>
                     </DealImpression>

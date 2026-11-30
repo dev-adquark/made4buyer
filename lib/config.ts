@@ -27,6 +27,9 @@ function bool(name: string, fallback: boolean): boolean {
   return ["1", "true", "yes", "on"].includes(raw.toLowerCase());
 }
 
+/** Public price window, owner-approved: 8 days, so a weekly price check keeps prices shown. */
+export const DEFAULT_PRICE_MAX_AGE_HOURS = 192;
+
 export const config = {
   siteUrl: () => (str("NEXT_PUBLIC_SITE_URL") ?? "http://localhost:3000").replace(/\/+$/, ""),
   isProduction: () => process.env.NODE_ENV === "production",
@@ -113,8 +116,8 @@ export const config = {
 
   /** Commerce engine data shown publicly (prices, offers). */
   commerce: {
-    /** A stored price is shown only while its observation is at most this many hours old. */
-    priceMaxAgeHours: () => num("PRODUCT_PRICE_MAX_AGE_HOURS", 48, 1, 24 * 30),
+    /** A stored price is shown only while its observation is at most this many hours old (default 8 days). */
+    priceMaxAgeHours: () => num("PRODUCT_PRICE_MAX_AGE_HOURS", DEFAULT_PRICE_MAX_AGE_HOURS, 1, 24 * 30),
   },
 
   /**
@@ -250,4 +253,10 @@ export function releaseInfo() {
     commit: str("VERCEL_GIT_COMMIT_SHA") ?? str("GIT_COMMIT_SHA") ?? null,
     environment: str("VERCEL_ENV") ?? process.env.NODE_ENV ?? "development",
   };
+}
+
+/** The public price window in words, for page copy: "8 days", or "36 hours" when it is not whole days. */
+export function priceWindowLabel(hours: number = config.commerce.priceMaxAgeHours()): string {
+  if (hours >= 48 && hours % 24 === 0) return `${hours / 24} days`;
+  return hours === 1 ? "1 hour" : `${hours} hours`;
 }

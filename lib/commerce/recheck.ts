@@ -7,7 +7,7 @@ import { HIDDEN_LINK_STATUSES } from "./link-check";
 import { onDomain } from "./urls";
 
 /**
- * Price re-checks of existing offers. Public prices must stay ≤ 48 h fresh (PRODUCT_PRICE_MAX_AGE_HOURS),
+ * Price re-checks of existing offers. Public prices expire after PRODUCT_PRICE_MAX_AGE_HOURS,
  * but sitemap discovery is changed-first and capped, so a page that already carries an offer is not
  * necessarily re-crawled. A brand's run therefore starts with its offer pages whose price was last
  * observed more than COMMERCE_OFFER_RECHECK_HOURS ago (default 20): public deal candidates
@@ -27,8 +27,13 @@ function envNum(name: string, fallback: number, min: number, max: number): numbe
 
 /** Hours after which an offer's page is re-crawled for its price (COMMERCE_OFFER_RECHECK_HOURS, default 20). */
 export const offerRecheckHours = () => envNum("COMMERCE_OFFER_RECHECK_HOURS", 20, 1, 24 * 30);
-/** A FRESH public offer older than this would go stale (48 h) before the brand's next windowed crawl: crawl now. */
+/** A FRESH public offer older than this (and at most URGENT_RECHECK_MAX_HOURS old) makes its brand crawl now. */
 export const URGENT_RECHECK_HOURS = 36;
+/**
+ * Upper bound of the urgent range. Fixed on purpose: the urgent re-check starts a paid crawl, so a
+ * longer public price window must not select more brands.
+ */
+export const URGENT_RECHECK_MAX_HOURS = 48;
 /** Cost guard: an urgent re-check never starts a brand crawl more often than this. */
 export const URGENT_MIN_INTERVAL_HOURS = 6;
 
@@ -112,12 +117,13 @@ export async function recheckCandidates(brand: Pick<CommerceBrand, "id" | "offic
 
 /**
  * Brands with a FRESH public offer (price stated, destination not dead) observed more than
- * URGENT_RECHECK_HOURS ago: without a crawl now it goes stale and the deal disappears.
+ * URGENT_RECHECK_HOURS ago, and no longer than URGENT_RECHECK_MAX_HOURS ago.
  */
 export async function urgentRecheckBrandIds(now: Date): Promise<string[]> {
   const cutoff = new Date(now.getTime() - URGENT_RECHECK_HOURS * HOUR);
+  const oldest = new Date(now.getTime() - URGENT_RECHECK_MAX_HOURS * HOUR);
   const rows = await db.commerceProduct.findMany({
-    where: { brandId: { not: null }, offers: { some: { status: "FRESH", linkStatus: { notIn: [...HIDDEN_LINK_STATUSES] }, price: { not: null }, observedAt: { lt: cutoff } } } },
+    where: { brandId: { not: null }, offers: { some: { status: "FRESH", linkStatus: { notIn: [...HIDDEN_LINK_STATUSES] }, price: { not: null }, observedAt: { lt: cutoff, gte: oldest } } } },
     select: { brandId: true },
     distinct: ["brandId"],
   });

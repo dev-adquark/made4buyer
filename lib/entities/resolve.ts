@@ -1,3 +1,5 @@
+import { isListicleTitle } from "@/lib/public/content-kind";
+import { misfiled } from "@/lib/taxonomy/definitions";
 import type { ContentKind, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { slugify } from "@/lib/util/text";
@@ -32,6 +34,9 @@ function cleanFragment(s: string): string {
     .replace(/[([][^)\]]*[)\]]/g, "")
     .replace(/\b(19|20)\d{2}\b/g, "")
     .replace(/\b(review|compared|comparison|head-to-head)\b/gi, "")
+    .replace(/\s+(?:(?:camera|photo|video|battery|speed)\s+)?(?:shootout|showdown|face-?off|test)\b\s*$/i, "")
+    // "… vs the Pixel": a lower-case article is the sentence's, not the name's ("The North Face").
+    .replace(/^\s*the\s+/, "")
     .replace(/[?!.,]+$/g, "")
     .replace(/\s+/g, " ")
     .trim();
@@ -57,9 +62,8 @@ export function parseComparisonTitle(title: string): string[] | null {
   return parts;
 }
 
+/** Guides that are not lists (lists: isListicleTitle). */
 const GUIDE_PATTERNS = [
-  /^(?:the\s+)?(?:\d+\s+)?best\s+\S/i,
-  /^top\s+\d+\s/i,
   /\bbuying guide\b/i,
   /\balternatives\b/i,
   /\bhow to choose\b/i,
@@ -72,7 +76,7 @@ export function detectContentKind(title: string): {
 } {
   const compared = parseComparisonTitle(title);
   if (compared) return { kind: "COMPARISON", compared };
-  if (GUIDE_PATTERNS.some((re) => re.test(title)))
+  if (isListicleTitle(title) || GUIDE_PATTERNS.some((re) => re.test(title)))
     return { kind: "BUYING_GUIDE" };
   return { kind: "REVIEW" };
 }
@@ -90,6 +94,8 @@ export async function resolveEntity(
   client: Client = db,
 ) {
   const clean = name.replace(/\s+/g, " ").trim();
+  // A bag mentioned in a laptop article never inherits the article's category.
+  if (misfiled(hints.categorySlug, clean, hints.brand)) hints = { ...hints, categorySlug: null, subcategorySlug: null };
   const key = entityKey(clean);
   if (!key) throw new Error(`cannot resolve an empty product name: "${name}"`);
   const existing =

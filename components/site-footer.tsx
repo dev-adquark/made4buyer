@@ -37,7 +37,7 @@ export default async function SiteFooter({ categories: taxonomy }: { categories:
             <li><Link href="/reviews">Reviews</Link></li>
             <li><Link href="/deals">Deals</Link></li>
             <li><Link href="/compare">Compare</Link></li>
-            <li><Link href="/guides">Guides</Link></li>
+            <li><Link href="/guides">Articles</Link></li>
             <li><Link href="/match">Find my match</Link></li>
             <li><Link href="/search">Search</Link></li>
           </ul>
@@ -59,6 +59,7 @@ export default async function SiteFooter({ categories: taxonomy }: { categories:
           <h2 id="f-company">Company</h2>
           <ul>
             <li><Link href="/about">About &amp; method</Link></li>
+            <li><Link href="/methodology">Methodology</Link></li>
             <li><Link href="/contact">Contact</Link></li>
             <li><Link href="/privacy">Privacy policy</Link></li>
             <li><Link href="/terms">Terms of use</Link></li>

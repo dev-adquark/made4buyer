@@ -76,7 +76,7 @@ describe("product data enrichment", () => {
     stub.pages["express"] = productPage("Breville the Barista Express Espresso Machine", "BES870XL", 699.95);
     const { review, entityId } = await reviewedProduct(`${stub.base}/pages/express`);
     await enrichProduct(entityId);
-    await db.productFact.updateMany({ where: { productEntityId: entityId, field: { in: ["price", "currency", "availability"] } }, data: { observedAt: new Date(Date.now() - 5 * 86_400_000) } });
+    await db.productFact.updateMany({ where: { productEntityId: entityId, field: { in: ["price", "currency", "availability"] } }, data: { observedAt: new Date(Date.now() - 9 * 86_400_000) } });
     delete stub.pages["express"]; // the page is gone now: refresh fails, other fields stay
     const r = await enrichProduct(entityId);
     expect(r.outcomes.some((o) => o.startsWith("FETCH_404"))).toBe(true);
@@ -96,7 +96,7 @@ describe("product data enrichment", () => {
     const run = await runProductEnrichment({ trigger: "test" });
     expect(run.checked).toBe(1);
     const s = (await db.productEntity.findUniqueOrThrow({ where: { id: entityId } })).factSummary as unknown as FactSummary;
-    expect(s.version).toBe(2);
+    expect(s.version).toBe(3);
     expect((await runProductEnrichment({ trigger: "test" })).checked).toBe(0); // current and recent: not repeated
   });
 });

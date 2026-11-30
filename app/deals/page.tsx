@@ -6,8 +6,9 @@ import EmptyState from "@/components/empty-state";
 import JsonLd from "@/components/json-ld";
 import { CurrentPriceGrid, PriceDropGrid } from "@/components/official-deals";
 import SectionHeader from "@/components/section-header";
-import { config } from "@/lib/config";
+import { config, priceWindowLabel } from "@/lib/config";
 import { officialDeals, recentlyVerifiedPrices, type OfficialDeals } from "@/lib/public/deals";
+import { plural } from "@/lib/public/counts";
 import { NO_VERIFIED_OFFER } from "@/lib/public/display";
 import { prerenderNeedsDatabase } from "@/lib/public/isr";
 import { categoryName } from "@/lib/taxonomy/definitions";
@@ -17,8 +18,8 @@ import "./deals.css";
 /**
  * Deals, in two sections, every item verified (lib/public/deals.ts; the rules live in
  * lib/commerce/deal-status.ts):
- *   - Verified price drops: the page states a current and a higher previous price, checked within 48 h.
- *   - Recently verified: current prices checked within 48 h whose page states no previous price
+ *   - Verified price drops: the page states a current and a higher previous price, checked inside the price window.
+ *   - Recently verified: current prices checked inside the window whose page states no previous price
  *     (labelled as prices, never as deals).
  * Cached (ISR, 30 minutes; the data is tagged "deals" so the commerce engine refreshes it on demand).
  * Filters and sorting run in the browser over the cached data so the page stays cacheable.
@@ -120,8 +121,8 @@ export default async function Deals() {
         <>
           <section id="drops" className="section deals-section" aria-labelledby="drops-title" data-deal-section="">
             <div className="wrap">
-              <SectionHeader id="drops-title" label={`${drops.length} verified`} title="Verified price drops">
-                The current price and the previous price exactly as the seller’s page states them, read from the brand’s official site (or a retailer, for a product confirmed on the official site), in stock and checked within 48 hours. Never a manufacturer’s suggested price, never a refurbished item.
+              <SectionHeader id="drops-title" label={plural(drops.length, "price drop")} title="Verified price drops">
+                The current price and the previous price exactly as the seller’s page states them, read from the brand’s official site (or a retailer, for a product confirmed on the official site), in stock and checked within the last {priceWindowLabel()}. Never a manufacturer’s suggested price, never a refurbished item.
               </SectionHeader>
               {drops.length ? <PriceDropGrid drops={drops} /> : <p className="deals-empty">No verified price drop right now. Drops appear here once a seller’s page states a lower price than its own previous price.</p>}
               <p className="deals-empty" data-deal-empty="" hidden>
@@ -136,8 +137,8 @@ export default async function Deals() {
       {(!noDeals || prices.length > 0) && (
         <section id="recent" className="section tight deals-section" aria-labelledby="prices-title" data-deal-section="">
           <div className="wrap">
-            <SectionHeader id="prices-title" label={`${prices.length} current`} title="Recently verified">
-              Current prices checked within 48 hours on the brand’s site or a confirmed retailer, where the page states no previous price. These are prices, not discounts.
+            <SectionHeader id="prices-title" label={plural(prices.length, "current price")} title="Recently verified">
+              Current prices checked within the last {priceWindowLabel()} on the brand’s site or a confirmed retailer, where the page states no previous price. These are prices, not discounts.
             </SectionHeader>
             {prices.length ? <CurrentPriceGrid prices={prices} /> : <p className="deals-empty">No other recently checked price right now.</p>}
             <p className="deals-empty" data-deal-empty="" hidden>

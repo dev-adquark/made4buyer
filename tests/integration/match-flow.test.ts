@@ -30,8 +30,11 @@ let n = 0;
 async function review(category: string, title: string, tags: Array<[TagType, string]>, hoursAgo: number, status: "PUBLISHED" | "NEEDS_REVIEW" = "PUBLISHED", kind: "REVIEW" | "AI_GUIDE" = "REVIEW") {
   const id = `match-${++n}`;
   const r = await db.normalizedReview.create({
-    data: { source: "match-test", sourceId: id, dedupeKey: id, slug: id, canonicalTitle: title, productName: title, summary: "s", body: "b", kind, categorySlug: category, status, publishedAt: new Date(Date.now() - hoursAgo * 3_600_000), confidence: 1 },
+    data: { source: "match-test", sourceId: id, dedupeKey: id, slug: id, canonicalTitle: title, productName: title, summary: "s", body: "b", kind, categorySlug: category, subcategorySlug: category === "phones" ? "android-phones" : null, status, publishedAt: new Date(Date.now() - hoursAgo * 3_600_000), confidence: 1 },
   });
+  // A review names its product (only those can be compared).
+  const product = await db.productEntity.create({ data: { slug: id, name: title, matchKey: id } });
+  await db.contentEntity.create({ data: { normalizedReviewId: r.id, productEntityId: product.id, role: "PRIMARY", confidence: 1, source: "AUTO" } });
   for (const [type, slug] of tags) {
     const tag = await db.categoryTag.findUniqueOrThrow({ where: { type_slug: { type, slug } } });
     await db.reviewCategoryAssignment.create({ data: { normalizedReviewId: r.id, categoryTagId: tag.id, tagType: type, confidence: 1, reason: "test", source: "ADMIN" } });

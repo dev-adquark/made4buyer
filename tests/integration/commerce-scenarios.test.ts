@@ -139,7 +139,7 @@ beforeAll(async () => {
     COMMERCE_MONTHLY_BUDGET_USD: undefined, // the $30 default
     COMMERCE_BRANDS_PER_RUN: undefined,
     COMMERCE_LINK_CHECK_DELAY_MS: "0",
-    PRODUCT_PRICE_MAX_AGE_HOURS: undefined, // 48 h
+    PRODUCT_PRICE_MAX_AGE_HOURS: undefined, // 192 h
     CONTENT_API_URL: undefined,
     AUTO_PUBLISH_ENABLED: undefined,
     AFFILIATE_PROVIDER: undefined,
@@ -244,9 +244,9 @@ function ldOffers(node: unknown, out: Array<Record<string, unknown>> = []): Arra
   return out;
 }
 
-/** Prices of offers that may be shown right now: FRESH, observed within 48 h, link not known bad, USD. */
+/** Prices of offers that may be shown right now: FRESH, observed within 192 h, link not known bad, USD. */
 async function freshPrices(): Promise<Set<number>> {
-  const rows = await db.commerceOffer.findMany({ where: { status: "FRESH", observedAt: { gte: new Date(Date.now() - 48 * HOUR) }, linkStatus: { notIn: [...HIDDEN_LINK_STATUSES] }, currency: "USD", price: { gt: 0 } }, select: { price: true } });
+  const rows = await db.commerceOffer.findMany({ where: { status: "FRESH", observedAt: { gte: new Date(Date.now() - 192 * HOUR) }, linkStatus: { notIn: [...HIDDEN_LINK_STATUSES] }, currency: "USD", price: { gt: 0 } }, select: { price: true } });
   return new Set(rows.map((r) => r.price!));
 }
 
@@ -454,10 +454,10 @@ describe("owner scenarios: pipeline → /deals and review page", () => {
     expect(r.markup).not.toContain("/products/laptop13");
   });
 
-  it("6. stale price (observed more than 48 h ago): STALE and hidden everywhere", async () => {
+  it("6. stale price (observed more than 192 h ago): STALE and hidden everywhere", async () => {
     const { review } = await seedReviewAndBrand();
     const url = productUrl("laptop13");
-    const observed = new Date(Date.now() - 49 * HOUR);
+    const observed = new Date(Date.now() - 193 * HOUR);
     await crawl([pageItem(url, [productLd(url, { price: "799.00", list: { type: "https://schema.org/ListPrice", price: 999 } })])], observed);
     // Even before the job marks it, a 49-hour-old observation is never shown.
     expectNoDeals(await deals());
@@ -481,7 +481,7 @@ describe("owner scenarios: pipeline → /deals and review page", () => {
   it("6b. a stale price never reaches the review's Key facts, even after a page rebuild", async () => {
     const { review } = await seedReviewAndBrand();
     const url = productUrl("laptop13");
-    await crawl([pageItem(url, [productLd(url, { price: "799.00", list: { type: "https://schema.org/ListPrice", price: 999 } })])], new Date(Date.now() - 49 * HOUR));
+    await crawl([pageItem(url, [productLd(url, { price: "799.00", list: { type: "https://schema.org/ListPrice", price: 999 } })])], new Date(Date.now() - 193 * HOUR));
     await runCommerceCollect("test");
     await persistPageRenderModel(review.id);
     const r = await reviewPage(review.slug);

@@ -152,6 +152,7 @@ stored affiliate link on the next run.
 - **One run, at most $2** across all paid APIs together (`lib/ops/api-guard.ts`, `RUN_BUDGET_USD`): each call reserves its estimated cost first; the call that would pass $2, and every call after it, is not made. Apify runs also get `maxTotalChargeUsd` = what is left. No retries, no duplicate call for one unit of work.
 - **A cron entry runs at most once a week** (`lib/jobs/weekly-gate.ts`, in the cron route): a second call within 6.9 days is refused before any work, whoever calls it. A failed run is not retried; it waits for its next scheduled week.
 - **No automatic retries:** the scheduled `retry-failed` does nothing; only Admin → Jobs → Run now retries.
+- **Reclassification is opt-in:** `reclassify-content` has its own weekly cron entry (Monday 08:40 UTC), but its scheduled run does nothing until you switch on Admin → Automation → **Scheduled reclassification** (off by default). First run it once with Admin → Jobs → `reclassify-content` → Run now and check the changes it lists.
 
 ### 6a1b. Live search daily limit
 Live search (the search page and `/api/price-search`) may spend at most `PRICE_SEARCH_DAILY_CAP_USD` (default $5) per business day (Asia/Kolkata). Each engine call first reserves its worst case (results asked × `PRICE_SEARCH_COST_PER_RESULT_USD`, default $0.0035) in the database in one atomic statement, then gives back what the engine did not return. At the limit live search is off until the next day; the search page shows the answer saved for that query, answers saved for related queries, and the site's stored products that share a word with it. If the counter cannot be read, live search is treated as off. Cached repeats cost nothing.
@@ -189,7 +190,7 @@ The site can ask your own price engine for prices whenever a visitor searches. C
 Each result needs a name (`name`/`title`), a positive price (`price`, number or "$29.99"), a currency
 (`currency`, or a symbol in the price), and an https link (`url`/`link`). Optional: seller
 (`seller`/`store`/`merchant`), brand, previous price (`list_price`/`original_price`, shown only when above
-the price), availability, and a check time (`checked_at`/`updated_at`; a time older than the 48 h price
+the price), availability, and a check time (`checked_at`/`updated_at`; a time older than the 8-day price
 window hides the result). A result missing a required field is dropped, never repaired. If your field
 names differ, tell us the response shape and the mapping in `lib/price-search/normalize.ts` is adjusted.
 

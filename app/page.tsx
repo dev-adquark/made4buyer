@@ -14,12 +14,17 @@ import Ticker, { type TickerItem } from "@/components/ticker";
 import TrustLabel from "@/components/trust-label";
 import { db } from "@/lib/db";
 import { dealImage, type DealImage } from "@/lib/images/deal-image";
+import { priceWindowLabel } from "@/lib/config";
 import { placeholderPath } from "@/lib/pipeline/images";
 import { allCategoryPhotos } from "@/lib/public/category-images";
+import { breakdown, countSummary, plural } from "@/lib/public/counts";
 import { officialDeals } from "@/lib/public/deals";
 import { prerenderNeedsDatabase } from "@/lib/public/isr";
 import { resolveCardImage, categoryLedger, comparePair, latestByKind, trendingReviews, trustStats, freshDealRows } from "@/lib/public/queries";
-import { categoryName, subcategoryName } from "@/lib/taxonomy/definitions";
+import { typed } from "@/lib/public/compare";
+import { CATEGORY_BY_SLUG, categoryName, shownPlatformText } from "@/lib/taxonomy/definitions";
+import { productDataOf } from "@/lib/pipeline/render-model";
+import { productTypeLabel, specRows } from "@/lib/taxonomy/spec-schema";
 import { themeStyle } from "@/lib/taxonomy/themes";
 import { dateline, money } from "@/lib/util/format";
 import "./home.css";
@@ -71,12 +76,12 @@ async function dealImagesFor(offerIds: string[]): Promise<Map<string, DealImage>
 export default async function Home() {
   await prerenderNeedsDatabase();
   // Photos depend only on the static taxonomy, so they load alongside the database queries.
-  const [reviews, guides, comparisons, ledger, deals, trending, pair, stats, photos, verified] = await Promise.all([
+  const [reviews, guides, comparisons, ledger, currentPrices, trending, pair, stats, photos, verified] = await Promise.all([
     latestByKind("REVIEW", 6),
     latestByKind(["AI_GUIDE", "BUYING_GUIDE"], 3),
     latestByKind("COMPARISON", 3),
     categoryLedger(),
-    freshDealRows({ take: 6 }),
+    freshDealRows(),
     trendingReviews(7, 6),
     comparePair(),
     trustStats(),
@@ -88,23 +93,29 @@ export default async function Home() {
   const dealImages = await dealImagesFor(railDrops.map((d) => d.id)).catch(() => new Map<string, DealImage>());
   const lead = reviews[0];
   const leadImage = lead ? await resolveCardImage(lead) : null;
+  // Only a review's own page shows a price, so only reviews' prices are teased here.
+  const deals = currentPrices.filter((d) => d.review.kind === "REVIEW").slice(0, 6);
   const heroDeal = deals[0];
-  const specSource = pair?.[0];
+  const specSource = pair?.[0] && typed(pair[0]);
+  // The category's own stated specs of that product (a few: the sheet is a teaser).
+  const specProduct = specSource ? await db.contentEntity.findFirst({ where: { normalizedReviewId: specSource.id, role: "PRIMARY" }, orderBy: { position: "asc" }, select: { entity: { select: { factSummary: true } } } }) : null;
+  const knownSpecs = specSource ? specRows({ category: specSource.categorySlug, subcategory: specSource.subcategorySlug, fields: productDataOf(specProduct?.entity.factSummary)?.fields }).filter((r) => r.value).slice(0, 4) : [];
   const activeCats = ledger.filter((c) => c.reviews + c.comparisons + c.guides > 0);
-  // Editorial lists; a review already shown in "Worth buying now" is not repeated under "Most read".
+  const totals = { reviews: stats.published, comparisons: stats.comparisons, guides: stats.guides, total: stats.published + stats.comparisons + stats.guides };
+  // Editorial lists; a review already shown under "Latest reviews" is not repeated under "Most read".
   const shownIds = new Set(reviews.slice(0, 5).map((r) => r.id));
   const mostRead = trending.map((t) => t.review).filter((r) => !shownIds.has(r.id)).slice(0, 3);
   const readCols = [
     { key: "read", title: "Most read this week", items: mostRead, href: null, more: "" },
-    { key: "guides", title: "Buying guides", items: guides, href: "/guides", more: "All guides" },
+    { key: "guides", title: "Articles", items: guides, href: "/guides", more: "All articles" },
     { key: "cmp", title: "Comparisons", items: comparisons, href: "/reviews?type=comparison", more: "All comparisons" },
   ].filter((c) => c.items.length > 0);
   const tickerItems: TickerItem[] = [
     // At most 16 items (6 reviews, 4 prices, 2 guides, 4 categories): the ticker is a teaser, not an index.
     ...reviews.slice(0, 6).map((r) => ({ key: `r-${r.id}`, href: `/review/${r.slug}`, label: "Latest review", text: r.productName, slug: r.categorySlug })),
-    ...deals.slice(0, 4).map((d) => ({ key: `d-${d.offerId}`, href: `/review/${d.review.slug}#deal`, label: "Current price", text: `${d.review.productName}${money(d.price, d.currency) ? ` ${money(d.price, d.currency)}` : ""}`, slug: d.review.categorySlug })),
-    ...guides.slice(0, 2).map((g) => ({ key: `g-${g.id}`, href: `/review/${g.slug}`, label: g.kind === "AI_GUIDE" ? "Guide" : "Buying guide", text: g.productName, slug: g.categorySlug })),
-    ...activeCats.slice(0, 4).map((c) => ({ key: `c-${c.slug}`, href: `/category/${c.slug}`, label: c.reviews ? `${c.reviews} ${c.reviews === 1 ? "review" : "reviews"}` : "Category", text: c.name, slug: c.slug })),
+    ...deals.slice(0, 4).map((d) => ({ key: `d-${d.offerId}`, href: `/review/${d.review.slug}#deal`, label: "Current price", text: `${d.review.productName}${money(d.price, d.currency) ? ` ${money(d.price, d.currency)}, checked ${dateline(d.observedAt)}` : ""}`, slug: d.review.categorySlug })),
+    ...guides.slice(0, 2).map((g) => ({ key: `g-${g.id}`, href: `/review/${g.slug}`, label: "Article", text: g.productName, slug: g.categorySlug })),
+    ...activeCats.slice(0, 4).map((c) => ({ key: `c-${c.slug}`, href: `/category/${c.slug}`, label: "Category", text: `${c.name}: ${countSummary({ ...c, total: c.reviews + c.comparisons + c.guides })}`, slug: c.slug })),
   ];
 
   return (
@@ -116,8 +127,7 @@ export default async function Home() {
           <div className="hero-dateline">
             <span className="label">Edition of {dateline(new Date())}</span>
             <span className="label muted">
-              {stats.published} {stats.published === 1 ? "review" : "reviews"}
-              {stats.comparisons ? `, ${stats.comparisons} ${stats.comparisons === 1 ? "comparison" : "comparisons"}` : ""} published, {stats.pricedProducts} with a current price
+              {breakdown(totals)} published, {plural(stats.pricedProducts, "reviewed product")} with a current exact price
             </span>
           </div>
           <h1 id="hero-title" className="statement">
@@ -127,7 +137,7 @@ export default async function Home() {
           <div className="hero-body">
             <div className="hero-copy">
               <p className="lede">A buying guide for everything you buy: reviews filed by what you need, comparisons built only from facts we hold, and prices shown only while recently checked.</p>
-              <SearchCombobox variant="hero" label="Search products, brands and guides" />
+              <SearchCombobox variant="hero" label="Search products, brands and articles" />
               <div className="btnrow">
                 <Link className="btn primary large" href="/match" data-cursor="Start">
                   Find my match
@@ -143,11 +153,11 @@ export default async function Home() {
                 </li>
                 <li>
                   <span className="n">{stats.pricedProducts}</span>
-                  <span className="label muted">Products with a current price</span>
+                  <span className="label muted">Reviewed products with a current exact price</span>
                 </li>
                 <li>
-                  <span className="n">{stats.pricesCheckedThisWeek}</span>
-                  <span className="label muted">Prices checked this week</span>
+                  <span className="n">{stats.pricesChecked}</span>
+                  <span className="label muted">Reviewed-product exact prices checked in the last {priceWindowLabel(stats.priceWindowHours)}</span>
                 </li>
               </ul>
               <SponsoredSlot position="HOME_HERO" />
@@ -157,11 +167,12 @@ export default async function Home() {
               {lead ? (
                 <Link className="clip photo crop" href={`/review/${lead.slug}`} data-depth="1.2" data-cursor="Read" style={style(lead.categorySlug)}>
                   <span className="tape" aria-hidden="true" />
-                  <SafeImg src={leadImage!.url} alternates={leadImage!.alternates} fallback={placeholderPath(lead.categorySlug)} alt="" width={380} height={285} />
+                  <SafeImg src={leadImage!.url} alternates={leadImage!.alternates} fallback={placeholderPath(lead.categorySlug)} alt={leadImage!.isFallback ? leadImage!.alt : ""} width={380} height={285} />
                   <span className="clip-body">
                     {categoryName(lead.categorySlug) && <span className="cat-tag">{categoryName(lead.categorySlug)}</span>}
                     <span className="clip-title">{lead.productName}</span>
                     <span className="label muted">{dateline(shownDate(lead)) ? `Latest review, ${dateline(shownDate(lead))}` : "Latest review"}</span>
+                    {leadImage!.representative && <span className="rep-note" data-representative="">Representative photo</span>}
                   </span>
                 </Link>
               ) : (
@@ -186,7 +197,7 @@ export default async function Home() {
               ) : (
                 <div className="clip deal" data-depth="0.7" style={{ borderTopColor: "var(--rule-strong)" }}>
                   <span className="clip-body">
-                    <TrustLabel kind="none">No current prices yet</TrustLabel>
+                    <TrustLabel kind="none">No current exact prices yet</TrustLabel>
                     <span className="clip-title" style={{ fontSize: 15 }}>
                       We show a price only while we have checked it recently.
                     </span>
@@ -198,7 +209,7 @@ export default async function Home() {
                   <span className="clip-body">
                     <span className="label">Spec sheet: {specSource.productName}</span>
                     <dl>
-                      <SpecRows rows={[["Brand", specSource.brand], ["Type", subcategoryName(specSource.categorySlug, specSource.subcategorySlug) ?? specSource.entities?.deviceType], ["Platform", specSource.entities?.platform]]} />
+                      <SpecRows rows={[["Brand", specSource.brand], ["Type", productTypeLabel(specSource.categorySlug, specSource.subcategorySlug)], ...(knownSpecs.length ? knownSpecs.map((r): [string, string | null] => [r.label, r.value]) : CATEGORY_BY_SLUG.get(specSource.categorySlug ?? "")?.software ? [["Platform", shownPlatformText(specSource.categorySlug, { title: specSource.canonicalTitle, productName: specSource.productName, entities: specSource.entities })] as [string, string | null]] : [])]} />
                     </dl>
                   </span>
                 </Link>
@@ -210,7 +221,7 @@ export default async function Home() {
                       <dt>Content</dt>
                       <dd>Written in our own words</dd>
                       <dt>Product</dt>
-                      <dd>Brand, model, platform</dd>
+                      <dd>Brand, model, type</dd>
                       <dt>Offer</dt>
                       <dd>Link reaches retailer</dd>
                       <dt>Missing</dt>
@@ -231,10 +242,10 @@ export default async function Home() {
 
       <Ticker items={tickerItems} label="Running now" />
 
-      {/* ── Worth buying now: the newest reviews ── */}
+      {/* ── Latest reviews: reviews only (comparisons and articles are listed further down) ── */}
       <section className="section" aria-labelledby="now-title">
         <div className="wrap">
-          <SectionHeader id="now-title" label={`${stats.published} published`} title="Worth buying now" action={reviews.length ? <Link className="arrow-link" href="/reviews">All reviews</Link> : undefined}>
+          <SectionHeader id="now-title" label={`${plural(totals.reviews, "review")} of ${plural(totals.total, "item")} published`} title="Latest reviews" action={reviews.length ? <a className="arrow-link" href="/reviews?type=review">All reviews</a> : undefined}>
             The newest reviews, each by its publication date.
           </SectionHeader>
           {lead ? (
@@ -260,8 +271,8 @@ export default async function Home() {
       {railDrops.length > 0 && (
         <section className="section home-deals" aria-labelledby="verified-deals-title">
           <div className="wrap">
-            <SectionHeader id="verified-deals-title" label={`${verified.drops.length} current`} title="Deals" action={<Link className="arrow-link" href="/deals">All deals</Link>}>
-              Price drops checked on the brand’s official site within the last 48 hours: in stock, unexpired, with the saving worked out from the page’s own prices.
+            <SectionHeader id="verified-deals-title" label={plural(verified.drops.length, "price drop")} title="Deals" action={<Link className="arrow-link" href="/deals">All deals</Link>}>
+              Price drops checked on the brand’s official site within the last {priceWindowLabel()}: in stock, unexpired, with the saving worked out from the page’s own prices.
             </SectionHeader>
             {railDrops.length > 0 && (
               <HomeRail id="home-price-drops" label="Price drops" title={`Price drops (${verified.drops.length})`}>
@@ -322,11 +333,11 @@ export default async function Home() {
                         <dd>{c.comparisons}</dd>
                       </div>
                       <div>
-                        <dt>Guides</dt>
+                        <dt>Articles</dt>
                         <dd>{c.guides}</dd>
                       </div>
                       <div>
-                        <dt>Prices</dt>
+                        <dt>With an exact price</dt>
                         <dd>{c.deals}</dd>
                       </div>
                     </dl>
@@ -338,20 +349,21 @@ export default async function Home() {
         </ul>
       </section>
 
-      {/* ── Editorial: most read, buying guides and comparisons as compact lists ── */}
+      {/* ── Editorial: most read, articles and comparisons as compact lists ── */}
       {readCols.length > 0 && (
         <section className="section" aria-labelledby="read-title">
           <div className="wrap">
-            <SectionHeader id="read-title" label="Guides and comparisons" title="Before you buy" />
+            <SectionHeader id="read-title" label="Articles and comparisons" title="Before you buy" />
             <div className="home-cols">
               {readCols.map((col) => (
                 <div key={col.key} className="home-col">
                   <div className="home-col-head">
                     <h3>{col.title}</h3>
                     {col.href && (
-                      <Link className="arrow-link" href={col.href}>
+                      // A full page load: the router would reuse a cached static page for a ?type= URL.
+                      <a className="arrow-link" href={col.href}>
                         {col.more}
-                      </Link>
+                      </a>
                     )}
                   </div>
                   <ul className="story-list" aria-label={col.title}>
@@ -389,7 +401,7 @@ export default async function Home() {
             </li>
             <li>
               <h3>No made-up scores</h3>
-              <p>We never invent a rating or a score, and our guides are never rated.</p>
+              <p>We never invent a rating or a score, and our articles are never rated.</p>
             </li>
             <li>
               <h3>Commission never picks the seller</h3>

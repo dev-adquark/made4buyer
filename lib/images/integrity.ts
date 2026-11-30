@@ -6,14 +6,13 @@ import { safeFetch, type SafeFetchResult } from "@/lib/net/safe-fetch";
 import { persistPageRenderModel } from "@/lib/pipeline/render-model";
 import { revalidateReviewPaths } from "@/lib/pipeline/revalidate-paths";
 import { audit, SYSTEM_ACTOR, type AuditContext } from "@/lib/security/audit";
-import { commonsFileTitle, fileTitleMatches, namesSeveralProducts } from "./commons-search";
+import { commonsFileTitle, fileTitleMatches, namesAnotherModel, namesSeveralProducts } from "./commons-search";
 import { revalidateCommerce } from "@/lib/commerce/revalidate";
 import { CATEGORIES } from "@/lib/taxonomy/definitions";
 import { revalidateTag } from "next/cache";
 import { CATEGORY_PHOTOS_TAG, cachedCategoryPhotosForCheck, forgetCategoryPhoto } from "@/lib/public/category-images";
-import { storedCardImage } from "./deal-card-image";
-import { clearCardImage, dealCardImageContext, liveCommerceProducts, resolveDealCardImage, runDealCardImages, type DealCardImagesResult } from "./deal-card-images";
-import { brokenImageSrcs, extractOfficialProductImages, PRODUCT_IMAGES_VERSION } from "./deal-image";
+import { dealCardImageContext, liveCommerceProducts, resolveDealCardImage } from "./deal-card-images";
+import { extractOfficialProductImages, PRODUCT_IMAGES_VERSION } from "./deal-image";
 
 /**
  * image-integrity: re-checks that every live hero image still loads, so a broken photo falls back to
@@ -28,7 +27,7 @@ import { brokenImageSrcs, extractOfficialProductImages, PRODUCT_IMAGES_VERSION }
  *  - 429: every other image on that host is skipped for the rest of the run (checked next run).
  *  - A FAILED-by-integrity image whose URL loads again is restored (ENRICHED). Images failed for any
  *    other reason are never touched.
- *  - A Commons "product" photo whose file title names several products, or (when it was found by
+ *  - A Commons "product" photo whose file title names several products or another model, or (when it was found by
  *    its file title rather than a Wikidata identity match) no longer names exactly this product, is
  *    FAILED as not exact (hero correction then picks a replacement); never restored by a URL check.
  * Rows are never deleted. Every status change is audited, the page's render model rebuilt and its
@@ -139,6 +138,8 @@ async function notExactReason(a: CheckAsset): Promise<string | null> {
   const title = commonsFileTitle(a.sourceUrl) ?? commonsFileTitle(a.sourcePageUrl);
   if (!title) return null;
   if (namesSeveralProducts(title, a.review.productName, a.review.brand)) return `${NOT_EXACT_REASON}: Commons file names several products (${title})`.slice(0, 300);
+  // Another model or its box is wrong however the photo was found.
+  if (namesAnotherModel(title, a.review.productName, a.review.brand)) return `${NOT_EXACT_REASON}: Commons file names another model (${title})`.slice(0, 300);
   const viaWikidata = a.sourcePageUrl ? (await db.productFact.count({ where: { field: "image", sourceKey: a.sourcePageUrl } })) > 0 : false;
   if (!viaWikidata && !fileTitleMatches(title, a.review.productName, a.review.brand)) return `${NOT_EXACT_REASON}: Commons file title does not name this exact product (${title})`.slice(0, 300);
   return null;
@@ -243,13 +244,9 @@ export type DealImageIntegrity = {
   broken: number;
   restored: number;
   transient: number;
-  /** Stored illustrative photos no longer valid for their product (another product's, or its type changed): removed. */
-  mismatched: number;
   skippedRecent: number;
   categoryChecked: number;
   categoryBroken: number;
-  /** The repair pass (labelled product-type photos for cards left with the category image). */
-  repair: DealCardImagesResult | null;
   items: Array<{ productId: string; name: string; outcome: string; src?: string; reason?: string }>;
 };
 
@@ -268,14 +265,12 @@ async function setBroken(productId: string, src: string, broken: boolean, now: D
 }
 
 /**
- * Deal-card images of every live commerce product: the image the card shows now (exact or illustrative)
- * must load; a broken one is recorded in data.brokenImages (the card falls to the next priority at once),
- * a recorded one that loads again is restored, a stored illustrative photo that is not this product's
- * (or no longer its type) is removed. Then the repair pass attaches a labelled product-type photo to
- * every card left with the category image. Category feature photos (home issue panels) are checked too.
+ * Deal-card images of every live commerce product: the photo the card shows now must load; a broken one
+ * is recorded in data.brokenImages (the card falls to the next priority or the placeholder at once), and
+ * a recorded one that loads again is restored. Category feature photos (home issue panels) are checked too.
  */
-export async function checkDealCardImages(trigger: string, state: IntegrityState, opts: { now: Date; limit: number; pauseMs: number; deadline: number; repair?: boolean }): Promise<DealImageIntegrity> {
-  const out: DealImageIntegrity = { live: 0, checked: 0, ok: 0, broken: 0, restored: 0, transient: 0, mismatched: 0, skippedRecent: 0, categoryChecked: 0, categoryBroken: 0, repair: null, items: [] };
+export async function checkDealCardImages(trigger: string, state: IntegrityState, opts: { now: Date; limit: number; pauseMs: number; deadline: number }): Promise<DealImageIntegrity> {
+  const out: DealImageIntegrity = { live: 0, checked: 0, ok: 0, broken: 0, restored: 0, transient: 0, skippedRecent: 0, categoryChecked: 0, categoryBroken: 0, items: [] };
   const now = opts.now;
   const rows = await liveCommerceProducts(now.getTime());
   out.live = rows.length;
@@ -287,13 +282,6 @@ export async function checkDealCardImages(trigger: string, state: IntegrityState
   for (const r of rows) {
     if (out.checked >= opts.limit || Date.now() > opts.deadline) break;
     const data = isRecord(r.data) ? r.data : {};
-    // Wrong-image prevention: a stored photo that is not valid for THIS product is removed (never shown: storedCardImage refuses it).
-    if (isRecord(data.cardImage) && !storedCardImage(r, r.brand?.categories ?? []) && !brokenImageSrcs(r.data).has(String(data.cardImage.src))) {
-      await clearCardImage(r.id);
-      out.mismatched++;
-      changed = true;
-      out.items.push({ productId: r.id, name: r.name, outcome: "mismatched: stored illustrative photo removed", src: String(data.cardImage.src) });
-    }
     // Restore: a photo recorded broken more than 20 h ago is re-checked.
     for (const [src, at] of Object.entries(isRecord(data.brokenImages) ? data.brokenImages : {})) {
       if (now.getTime() - (Date.parse(String(at)) || 0) < RECHECK_AFTER_MS || out.checked >= opts.limit) continue;
@@ -363,13 +351,6 @@ export async function checkDealCardImages(trigger: string, state: IntegrityState
     log.warn("category photo check failed", { stage: "IMAGE_ENRICHMENT", error: String(error).slice(0, 200) });
   }
 
-  if (opts.repair !== false && Date.now() < opts.deadline) {
-    out.repair = await runDealCardImages(trigger, { limit: 40, now: now.getTime() }).catch((error: unknown) => {
-      log.error("deal card image repair failed", { stage: "IMAGE_ENRICHMENT", error: String(error) });
-      return null;
-    });
-    if (out.repair?.attached) changed = true;
-  }
   if (changed) await revalidateCommerce().catch(() => undefined);
   return out;
 }
@@ -397,7 +378,7 @@ export type ImageIntegrityResult = {
   items: Array<{ assetId: string; slug: string; outcome: AssetOutcome; reason?: string }>;
 };
 
-export async function runImageIntegrity(trigger: string, opts: { limit?: number; pauseMs?: number; now?: Date; productImageLimit?: number; budgetMs?: number; dealLimit?: number; dealRepair?: boolean } = {}): Promise<ImageIntegrityResult> {
+export async function runImageIntegrity(trigger: string, opts: { limit?: number; pauseMs?: number; now?: Date; productImageLimit?: number; budgetMs?: number; dealLimit?: number } = {}): Promise<ImageIntegrityResult> {
   const t0 = Date.now();
   // Stays well inside the cron route's 300 s (a slow host can take IMAGE_TIMEOUT_MS per request).
   const budgetMs = opts.budgetMs ?? 200_000;
@@ -453,8 +434,8 @@ export async function runImageIntegrity(trigger: string, opts: { limit?: number;
     log.error("commerce product image backfill failed", { stage: "IMAGE_ENRICHMENT", error: String(error) });
     return out.productImages;
   });
-  // Deal cards and category features: detect missing / broken / mismatched and repair via the priority chain.
-  out.deals = await checkDealCardImages(trigger, state, { now, limit: opts.dealLimit ?? 120, pauseMs, deadline: t0 + budgetMs + 60_000, repair: opts.dealRepair }).catch((error: unknown) => {
+  // Deal cards and category features: detect broken photos (the card falls back via the priority chain).
+  out.deals = await checkDealCardImages(trigger, state, { now, limit: opts.dealLimit ?? 120, pauseMs, deadline: t0 + budgetMs + 60_000 }).catch((error: unknown) => {
     log.error("deal card image integrity failed", { stage: "IMAGE_ENRICHMENT", error: String(error) });
     return null;
   });

@@ -7,7 +7,7 @@ import { urlNamesProduct } from "@/lib/images/official-product-urls";
 import { productTypeTopic } from "@/lib/images/product-type";
 import { exactImagesFromProducts, type ExactImageProduct } from "@/lib/images/review-exact-image";
 import { photoMatchesTopic, type ImageTopic } from "@/lib/pipeline/image-topics";
-import { categoryImageTopic, enrichImage, relevantImage, type ExactProductImage } from "@/lib/pipeline/images";
+import { enrichImage, relevantImage, type ExactProductImage } from "@/lib/pipeline/images";
 import { findPexelsImage, MIN_PHOTO_WIDTH, pexelsSearch, resetPexelsBlock } from "@/lib/pipeline/pexels";
 import type { CommonsImage } from "@/lib/products/commons-image";
 import { startStubServer } from "../../scripts/support/stub-server";
@@ -49,7 +49,7 @@ async function poolOf(topic: ImageTopic): Promise<{ all: Set<string>; onTopic: s
   return { all, onTopic };
 }
 
-describe("priority: exact official > retailer > Commons > Pexels unused > Pexels reused on-topic > category photo", () => {
+describe("single product: exact official > retailer > Commons > placeholder", () => {
   it("the brand's own photo of the exact product comes first, with provenance", async () => {
     const d = await enrichImage({ ...SLING, exactImages: [official(ok("official")), retailer(ok("retailer"))], productImages: [commons(ok("commons"))] });
     expect(d).toMatchObject({
@@ -58,8 +58,7 @@ describe("priority: exact official > retailer > Commons > Pexels unused > Pexels
       subject: "PRODUCT",
       sourceUrl: ok("official"),
       sourcePageUrl: "https://www.peakdesign.com/products/city-crescent-6l",
-      attributionUrl: "https://www.peakdesign.com/products/city-crescent-6l",
-      attribution: "Image: Peak Design",
+      attribution: "Image: official maker image",
       altText: "City Crescent 6L in Black",
       matchBasis: "commerce-product:shopify-variant",
       matchConfidence: 1,
@@ -73,42 +72,35 @@ describe("priority: exact official > retailer > Commons > Pexels unused > Pexels
     expect(await enrichImage({ ...SLING, exactImages: [official(broken())], productImages: [commons(ok("commons"))] })).toMatchObject({ sourceType: "WIKIMEDIA_COMMONS", imageType: "commons-product" });
   });
 
-  it("no exact photo: an unused Pexels photo of the product's type", async () => {
-    const d = await enrichImage({ ...SLING });
-    expect(d).toMatchObject({ sourceType: "ENRICHMENT_SERVICE", subject: "ILLUSTRATIVE", imageType: "illustrative-product-type", matchBasis: "pexels:product-type" });
-    expect(photoMatchesTopic(d.altText ?? "", productTypeTopic(SLING)!)).toBe(true);
+  it("no exact photo: the placeholder, never a stock photo", async () => {
+    const before = stub.requests.filter((r) => r.path.startsWith("/pexels/")).length;
+    expect(await enrichImage({ ...SLING })).toMatchObject({ sourceType: "PLACEHOLDER", imageType: "neutral-category", isFallback: true });
+    expect(stub.requests.filter((r) => r.path.startsWith("/pexels/")).length).toBe(before);
   });
+});
 
-  it("the type's pool used up: the least-used on-topic photo is reused, never an off-topic one", async () => {
-    const topic = productTypeTopic(SLING)!;
+describe("editorial content: on-topic stock photos only", () => {
+  const GUIDE = { productName: "Sling bags", title: "Best sling bags", categorySlug: "luggage-travel", kind: "BUYING_GUIDE" } as const;
+
+  it("an on-topic photo; with the pool used up the least-used one is reused", async () => {
+    const topic = productTypeTopic(GUIDE)!;
+    const d = await enrichImage({ ...GUIDE });
+    expect(d).toMatchObject({ sourceType: "ENRICHMENT_SERVICE", subject: "ILLUSTRATIVE", imageType: "illustrative-category", matchBasis: "pexels:topic" });
+    expect(photoMatchesTopic(d.altText ?? "", topic)).toBe(true);
     const { all, onTopic } = await poolOf(topic);
-    expect(onTopic.length).toBeGreaterThan(1);
     const least = onTopic[onTopic.length - 1];
     const usage = new Map([...all].map((id) => [id, id === least ? 1 : 4]));
-    const d = await enrichImage({ ...SLING, excludePhotoIds: all, photoUsage: usage });
-    expect(d).toMatchObject({ sourceType: "ENRICHMENT_SERVICE", imageType: "illustrative-product-type", matchBasis: "pexels:product-type:reused-on-topic", providerPhotoId: least });
-    expect(photoMatchesTopic(d.altText ?? "", topic)).toBe(true);
-    // Without usage counts: the most relevant (first) on-topic photo.
-    expect((await enrichImage({ ...SLING, excludePhotoIds: all })).providerPhotoId).toBe(onTopic[0]);
+    expect(await enrichImage({ ...GUIDE, excludePhotoIds: all, photoUsage: usage })).toMatchObject({ matchBasis: "pexels:topic:reused-on-topic", providerPhotoId: least });
   });
 
-  it("never reuses another product's own photo: with the type's whole pool barred, the category's photo", async () => {
-    const { all } = await poolOf(productTypeTopic(SLING)!);
-    const d = await enrichImage({ ...SLING, excludePhotoIds: all, neverReusePhotoIds: all });
-    expect(d).toMatchObject({ sourceType: "ENRICHMENT_SERVICE", subject: "ILLUSTRATIVE", imageType: "illustrative-category", matchBasis: "pexels:category" });
-    expect(all.has(d.providerPhotoId!)).toBe(false);
-    expect(photoMatchesTopic(d.altText ?? "", categoryImageTopic("luggage-travel")!)).toBe(true);
-  });
-
-  it("the placeholder graphic only when no photo provider can answer at all", async () => {
+  it("the placeholder when no photo provider can answer; a rate limit is reported to the caller", async () => {
     local = withEnv({ PEXELS_API_KEY: undefined });
-    expect(await enrichImage({ ...SLING })).toMatchObject({ sourceType: "PLACEHOLDER", imageType: "neutral-category", isFallback: true });
-  });
-
-  it("a rate limit is reported to the caller (which keeps the stored image), never papered over", async () => {
+    expect(await enrichImage({ ...GUIDE })).toMatchObject({ sourceType: "PLACEHOLDER", imageType: "neutral-category", isFallback: true });
+    local();
+    local = undefined;
     stub.pexels.rateLimited = true;
     try {
-      expect(await enrichImage({ ...SLING })).toMatchObject({ sourceType: "PLACEHOLDER", providerStatus: "RATE_LIMITED" });
+      expect(await enrichImage({ ...GUIDE })).toMatchObject({ sourceType: "PLACEHOLDER", providerStatus: "RATE_LIMITED" });
     } finally {
       stub.pexels.rateLimited = false;
       resetPexelsBlock(); // the guard holds Pexels calls after a 429 until its reset time
@@ -127,10 +119,12 @@ describe("Pexels reuse is strictly on-topic", () => {
     expect((await findPexelsImage({ productName: "Galaxy Z Fold 8 Ultra", kind: "PRODUCT_TYPE" }, { topic, exclude: all, allowReuse: false })).image).toBeUndefined();
   });
 
-  it("a category photo stays relevant on a single-product page only while it shows the category topic", () => {
-    const ctx = { productName: "City Crescent 6L", title: "City Crescent 6L review", categorySlug: "luggage-travel", singleProduct: true };
-    expect(relevantImage({ sourceType: "ENRICHMENT_SERVICE", altText: "Stock photo: suitcase travel", searchQuery: "suitcase travel", imageType: "illustrative-category" }, ctx)).not.toBeNull();
-    expect(relevantImage({ sourceType: "ENRICHMENT_SERVICE", altText: "A person working at a desk", searchQuery: "suitcase travel", imageType: "illustrative-category" }, ctx)).toBeNull();
+  it("a stored stock photo is shown only on editorial content, while on topic", () => {
+    const ctx = { productName: "Acme Nova", title: "Acme Nova guide", categorySlug: "luggage-travel", singleProduct: false };
+    const asset = { sourceType: "ENRICHMENT_SERVICE", altText: "Stock photo: suitcase travel" };
+    expect(relevantImage(asset, ctx)).not.toBeNull();
+    expect(relevantImage({ ...asset, altText: "A person working at a desk" }, ctx)).toBeNull();
+    expect(relevantImage(asset, { ...ctx, singleProduct: true })).toBeNull();
   });
 });
 

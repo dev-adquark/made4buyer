@@ -1,8 +1,12 @@
+import { categoryIs } from "./filed";
 import type { Prisma } from "@prisma/client";
+import { withShownTags } from "./platforms";
 import { db } from "@/lib/db";
 import { freshOffersForReviews } from "@/lib/public/offers";
 import { facetCounts } from "@/lib/public/queries";
-import { CATEGORY_BY_SLUG, PRICE_TIERS } from "@/lib/taxonomy/definitions";
+import { publishedCounts } from "./counts";
+import { kindsWhere } from "./content-kind";
+import { CATEGORIES, CATEGORY_BY_SLUG, PRICE_TIERS, platformAllowed, usageIntents } from "@/lib/taxonomy/definitions";
 import type { MatchPicks, MatchStep } from "@/lib/public/listing-routes";
 
 /**
@@ -20,8 +24,8 @@ export type TagStep = Exclude<MatchStep, "category">;
 export const TAG_STEPS: readonly TagStep[] = ["intent", "platform", "tier"];
 export const MATCH_TAG: Record<TagStep, "INTENT" | "PLATFORM" | "PRICE_TIER"> = { intent: "INTENT", platform: "PLATFORM", tier: "PRICE_TIER" };
 
-/** The "what matters most" answers that describe how someone will use the product. The other intent tags (buy now, comparison, setup) describe the article, not the buyer, so they are never offered as an answer. */
-export const USAGE_INTENTS: ReadonlySet<string> = new Set(["productivity", "developer", "gaming", "creator", "business"]);
+/** The "what matters most" answers: usage intents only (lib/taxonomy/definitions.ts). */
+export { USAGE_INTENTS } from "@/lib/taxonomy/definitions";
 
 export const TIER_ORDER = ["budget", "mid-range", "premium"] as const;
 /** budget / mid-range / premium from a checked USD price and the category's price bands; null when it cannot be told. */
@@ -33,8 +37,8 @@ export function priceTier(categorySlug: string, price: number | null | undefined
 
 /** Published product reviews per category (guides and comparisons are not products, so they do not count here). */
 export async function productReviewCounts(): Promise<Map<string, number>> {
-  const rows = await db.normalizedReview.groupBy({ by: ["categorySlug"], where: { status: "PUBLISHED", kind: "REVIEW", categorySlug: { not: null } }, _count: { _all: true } });
-  return new Map(rows.map((r) => [r.categorySlug!, r._count._all]));
+  const counts = await publishedCounts();
+  return new Map(CATEGORIES.map((c) => [c.slug, counts.of(c.slug).reviews]));
 }
 
 export type MatchOption = { slug: string; name: string; count: number };
@@ -45,7 +49,7 @@ export type MatchOption = { slug: string; name: string; count: number };
  */
 async function tierOptions(category: string, picks: MatchPicks): Promise<MatchOption[]> {
   const reviews = await db.normalizedReview.findMany({
-    where: { status: "PUBLISHED", ...matchWhere(category, { ...picks, tier: undefined }) },
+    where: { status: "PUBLISHED", ...(await withShownTags(await matchWhere(category, { ...picks, tier: undefined }), picks)) },
     select: { id: true, assignments: { where: { active: true, tagType: "PRICE_TIER" }, select: { categoryTag: { select: { slug: true } } } } },
   });
   if (!reviews.length) return [];
@@ -62,12 +66,11 @@ async function tierOptions(category: string, picks: MatchPicks): Promise<MatchOp
 export type MatchFacets = Record<TagStep, MatchOption[]>;
 
 /** Reviews in `category` that carry every chosen tag (minus the `drop`ped answers). */
-export function matchWhere(category: string, picks: MatchPicks, drop: readonly TagStep[] = []): Prisma.NormalizedReviewWhereInput {
+export async function matchWhere(category: string, picks: MatchPicks, drop: readonly TagStep[] = []): Promise<Prisma.NormalizedReviewWhereInput> {
   return {
-    categorySlug: category,
+    ...categoryIs(category),
     // Products are product reviews; guides and comparisons are shown separately, never matched as products.
-    kind: "REVIEW",
-    AND: TAG_STEPS.filter((k) => picks[k] && picks[k] !== "any" && !drop.includes(k)).map((k) => ({ assignments: { some: { active: true, tagType: MATCH_TAG[k], categoryTag: { slug: picks[k]! } } } })),
+    AND: [await kindsWhere(["REVIEW"]), ...TAG_STEPS.filter((k) => picks[k] && picks[k] !== "any" && !drop.includes(k)).map((k) => ({ assignments: { some: { active: true, tagType: MATCH_TAG[k], categoryTag: { slug: picks[k]! } } } }))],
   };
 }
 
@@ -78,7 +81,7 @@ export function facetLoader(category: string) {
     const chosen = TAG_STEPS.filter((k) => picks[k] && picks[k] !== "any").map((k) => `${k}=${picks[k]}`).join("&");
     let hit = memo.get(chosen);
     if (!hit) {
-      hit = Promise.all([facetCounts(matchWhere(category, picks)), tierOptions(category, picks)]).then(([f, tier]) => ({ intent: f.intent.filter((o) => USAGE_INTENTS.has(o.slug)), platform: f.platform, tier }));
+      hit = Promise.all([matchWhere(category, picks).then((where) => withShownTags(where, picks)).then(facetCounts), tierOptions(category, picks)]).then(([f, tier]) => ({ intent: usageIntents(f.intent, category), platform: f.platform.filter((o) => platformAllowed(category, o.slug)), tier }));
       memo.set(chosen, hit);
     }
     return hit;
