@@ -6,7 +6,7 @@ import { exactProductImagesFor } from "@/lib/images/review-exact-image";
 import { onMakerImageCdn, onOfficialImageCdn, ownerImageAllowed } from "@/lib/images/remote-patterns";
 import { log } from "@/lib/log";
 import { freeFetchOnly } from "@/lib/net/outbound-block";
-import { fromExactImages, probeImage } from "@/lib/pipeline/images";
+import { fromExactImages } from "@/lib/pipeline/images";
 import { onDomain } from "@/lib/commerce/urls";
 import { registrableDomain } from "@/lib/products/page-extract";
 import type { PriceChange } from "./check";
@@ -14,8 +14,9 @@ import type { PriceChange } from "./check";
 /**
  * After the check stored something: gives the product's published reviews the maker's own photo
  * through the existing exact-image path (never a stock or publisher photo, no provider search), then
- * rebuilds their pages. A working maker photo is left alone (an official-image row replaces one that no
- * longer loads); no image row is ever deleted.
+ * rebuilds their pages. A maker photo already stored is left alone, except that an official-image row
+ * (the Owner list's confirmed choice) replaces a different one: a photo can load for our server and
+ * still be refused to visitors' browsers. No image row is ever deleted.
  */
 export async function publishReviewedPrices(changes: PriceChange[]): Promise<void> {
   for (const c of changes) {
@@ -29,9 +30,8 @@ export async function publishReviewedPrices(changes: PriceChange[]): Promise<voi
       const maker = c.officialImage ? await makerDomain(c.productEntityId, images[0].pageUrl) : registrableDomain(page.hostname);
       const permitted = (u: URL) => (c.officialImage ? ownerImageAllowed(u.toString(), maker) : onDomain(u.toString(), maker) || onOfficialImageCdn(u.toString()) || onMakerImageCdn(u.toString(), maker));
       if (current?.sourceType === "OFFICIAL_SITE" && current.enrichmentStatus !== "FAILED") {
-        const old = current.sourceUrl;
-        // Replaced only by an official-image row, and only when the stored photo does not load now.
-        if (!c.officialImage || !old || old === c.image || (await freeFetchOnly(permitted, () => probeImage(old))).ok) continue;
+        // Replaced only by an official-image row's different photo (checked to load below).
+        if (!c.officialImage || current.sourceUrl === c.image) continue;
       }
       const decision = await freeFetchOnly(permitted, () => fromExactImages(images, []));
       if (!decision) continue;
