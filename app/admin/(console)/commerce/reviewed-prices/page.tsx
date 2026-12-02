@@ -1,9 +1,12 @@
 import { ActionForm, Badge, Stat, when } from "@/components/admin-ui";
 import Flash from "@/components/flash";
 import { param, requireAdminPage, type SearchParams } from "@/lib/admin/guard";
-import { listAutoRows } from "@/lib/commerce/reviewed-price/auto-rows";
-import { listMappings } from "@/lib/commerce/reviewed-price/mapping";
+import { AUTO_PREFIX, listAutoRows } from "@/lib/commerce/reviewed-price/auto-rows";
+import { listMappings, MAPPING_PREFIX } from "@/lib/commerce/reviewed-price/mapping";
+import { GONE_PREFIX, isGoneRecord } from "@/lib/commerce/reviewed-price/page-gone";
 import { db } from "@/lib/db";
+import { config } from "@/lib/config";
+import { csvCandidates, isSoftwareCategory, makerLinkFor, storedCandidates } from "@/lib/public/maker-link";
 import { freshOffersForReviews, priceMaxAgeMs } from "@/lib/public/offers";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +21,7 @@ export default async function ReviewedPricesPage({ searchParams }: { searchParam
   const sp = await searchParams;
   const autoRows = await listAutoRows();
   const [links, mappings] = await Promise.all([
-    db.contentEntity.findMany({ where: { role: "PRIMARY", review: { status: "PUBLISHED", kind: "REVIEW" } }, select: { productEntityId: true, review: { select: { id: true, slug: true, productName: true } }, entity: { select: { name: true, brand: true } } }, orderBy: [{ entity: { brand: "asc" } }, { entity: { name: "asc" } }] }),
+    db.contentEntity.findMany({ where: { role: "PRIMARY", review: { status: "PUBLISHED", kind: "REVIEW" } }, select: { productEntityId: true, review: { select: { id: true, slug: true, productName: true, categorySlug: true } }, entity: { select: { name: true, brand: true } } }, orderBy: [{ entity: { brand: "asc" } }, { entity: { name: "asc" } }] }),
     listMappings(),
   ]);
   const offers = await freshOffersForReviews(links.map((l) => l.review.id));
@@ -26,6 +29,19 @@ export default async function ReviewedPricesPage({ searchParams }: { searchParam
   const priced = new Set(links.filter((_, i) => offers[i].some((o) => o.price != null)).map((l) => l.productEntityId));
   const seen = new Set<string>();
   const products = links.filter((l) => !seen.has(l.productEntityId) && Boolean(seen.add(l.productEntityId)));
+  // "Buy link shown": a priced offer, or the maker's own page (the same builder the public review uses; derived, nothing stored).
+  const settings = await db.automationSetting.findMany({ where: { key: { startsWith: GONE_PREFIX } }, select: { key: true, value: true } });
+  const stored = new Map<string, string>([...settings.map((r) => [r.key, r.value] as const), ...mappings.map((m) => [MAPPING_PREFIX + m.productEntityId, JSON.stringify({ url: m.url, officialImage: m.officialImage })] as const), ...autoRows.map((a) => [AUTO_PREFIX + a.productEntityId, JSON.stringify({ url: a.url })] as const)]);
+  const goneUrl = (id: string) => {
+    try {
+      const v = JSON.parse(stored.get(GONE_PREFIX + id) ?? "") as Record<string, unknown>;
+      return isGoneRecord(v) ? [v.url] : [];
+    } catch {
+      return [];
+    }
+  };
+  const buyLink = new Map(products.map((l) => [l.productEntityId, priced.has(l.productEntityId) ? "OFFER" : makerLinkFor({ software: isSoftwareCategory(l.review.categorySlug), candidates: [...storedCandidates(stored, l.productEntityId), ...csvCandidates(l.review.slug)], goneUrls: goneUrl(l.productEntityId), siteUrl: config.siteUrl() }) ? "MAKER" : "NONE"]));
+  const shown = [...buyLink.values()].filter((v) => v !== "NONE").length;
   const rows = products.filter((l) => mapped.has(l.productEntityId) || !priced.has(l.productEntityId));
 
   return (
@@ -41,6 +57,7 @@ export default async function ReviewedPricesPage({ searchParams }: { searchParam
         <Stat label="With a current price" value={priced.size} />
         <Stat label="Confirmed URLs" value={mappings.length} />
         <Stat label="Found automatically" value={autoRows.length} />
+        <Stat label="Buy link shown" value={`${shown} of ${products.length}`} />
       </div>
       <p className="small">
         Pages found automatically ({autoRows.length}) need no action: the weekly check searches each review without a page, keeps only a page that passes the same strict checks, and drops it when it stops passing. Your rows always win.
@@ -87,6 +104,7 @@ export default async function ReviewedPricesPage({ searchParams }: { searchParam
             <tr>
               <th>Product</th>
               <th>Price</th>
+              <th>Buy link shown</th>
               <th>Official page</th>
             </tr>
           </thead>
@@ -103,6 +121,9 @@ export default async function ReviewedPricesPage({ searchParams }: { searchParam
                   </td>
                   <td>
                     <Badge value={priced.has(l.productEntityId) ? "CURRENT" : "NONE"} tone={priced.has(l.productEntityId) ? "ok" : "warn"} />
+                  </td>
+                  <td>
+                    <Badge value={buyLink.get(l.productEntityId) ?? "NONE"} tone={buyLink.get(l.productEntityId) === "NONE" ? "warn" : "ok"} />
                   </td>
                   <td>
                     {m && (

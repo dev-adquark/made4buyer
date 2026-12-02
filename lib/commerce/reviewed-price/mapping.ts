@@ -17,6 +17,7 @@ import { looksLikeGraphic } from "./names";
  */
 
 const PREFIX = "reviewed-price-url:";
+export const MAPPING_PREFIX = PREFIX;
 /** Marks a CommerceProduct whose identity was decided by the reviewed-price check on a confirmed URL. */
 export const CONFIRMED_REASON = "admin-confirmed URL (reviewed-price-check)";
 const MAX_IMPORT_ROWS = 500;

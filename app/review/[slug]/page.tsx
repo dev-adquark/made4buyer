@@ -18,12 +18,15 @@ import SponsoredSlot from "@/components/sponsored-slot";
 import { db } from "@/lib/db";
 import { buildPageRenderModel, currentProductData, dedupeRetailerLinks, RENDER_MODEL_VERSION, type PageRenderModel } from "@/lib/pipeline/render-model";
 import { displayDate, displayNumber, displayText, displayUrl, NO_VERIFIED_PRICE } from "@/lib/public/display";
-import { freshOffersForReview, offerIsFresh, type PublicOffer } from "@/lib/public/offers";
+import { freshOffersForReview, offerDomain, offerIsFresh, type PublicOffer } from "@/lib/public/offers";
 import { brandPageEligible, latestByKind, relatedReviews } from "@/lib/public/queries";
 import { comparisonFor } from "@/lib/public/compare-data";
 import { showsComparisonImages } from "@/lib/images/comparison-images";
 import ComparisonGrid from "@/components/comparison-grid";
-import { comparisonImages } from "@/lib/public/comparison-images";
+import { comparisonImages, comparisonRows } from "@/lib/public/comparison-images";
+import { config } from "@/lib/config";
+import { loadMakerLink, toolLinksFor } from "@/lib/public/maker-link";
+import { PlainLinks, ToolLinks } from "@/components/where-to-buy";
 import { availabilityLabel, checkedAtUtc, dateline, money, shortDate } from "@/lib/util/format";
 import { made4buyersCanonicalUrl, MADE4BUYERS_SITE_URL, MADE4BUYERS_SOURCE_NAME } from "@/lib/public/source-attribution";
 
@@ -46,7 +49,9 @@ const loadPage = cache(async (slug: string) => {
   const model: PageRenderModel = shownKind({ kind: built.kind, canonicalTitle: built.title }) === built.kind ? built : { ...built, kind: "BUYING_GUIDE", rating: null, retailerLinks: [] };
   // A comparison with official tool images shows those, side by side, instead of its stored image.
   const compared = showsComparisonImages(model.kind) && !model.products?.some((p) => p.role === "PRIMARY") ? ((await comparisonImages()).get(review.slug) ?? null) : null;
-  return { review, model, compared };
+  // A comparison's "Where to get each tool": one plain link per tool with a verified official page.
+  const toolLinks = showsComparisonImages(model.kind) && !model.products?.some((p) => p.role === "PRIMARY") ? toolLinksFor(await comparisonRows(), review.slug, config.siteUrl()) : [];
+  return { review, model, compared, toolLinks };
 });
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
@@ -176,7 +181,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ slug: s
   const { slug } = await params;
   const page = await loadPage(slug);
   if (!page) notFound();
-  const { review, model: m, compared: comparedTiles } = page;
+  const { review, model: m, compared: comparedTiles, toolLinks } = page;
   const isGuide = m.kind === "AI_GUIDE";
   const [liveOffers, related, brand, guidesRaw, categoryPhoto] = await Promise.all([m.kind === "REVIEW" ? freshOffersForReview(review.id) : Promise.resolve([]), relatedReviews(review, 3), brandPageEligible(review.brandSlug), m.category ? latestByKind("AI_GUIDE", 4, m.category.slug) : Promise.resolve([]), categoryFallbackPhoto(m.category?.slug).catch(() => null)]);
   // A category photo may stand in on editorial pages only, never for a single product.
@@ -197,7 +202,10 @@ export default async function ReviewPage({ params }: { params: Promise<{ slug: s
   const priced = offers;
   const best = priced[0] ?? null;
   const bestPrice = best ? money(best.price, best.currency) : null;
-  const retailerLinks = dedupeRetailerLinks(m.retailerLinks ?? [], offers).filter((l) => displayUrl(l.url) && displayText(l.label));
+  const otherLinks = dedupeRetailerLinks(m.retailerLinks ?? [], offers).filter((l) => displayUrl(l.url) && displayText(l.label));
+  // The maker's own verified page, first; offers and plain links already on that domain stay as they are.
+  const maker = m.kind === "REVIEW" ? await loadMakerLink({ id: review.id, slug: review.slug, categorySlug: m.category?.slug }, { domains: [...offers.map((o) => offerDomain(o.url)), ...otherLinks.map((l) => l.merchant)].filter((d): d is string => Boolean(d)), urls: [...offers.map((o) => o.url), ...otherLinks.map((l) => l.url)] }) : null;
+  const retailerLinks = maker && displayUrl(maker.url) ? [maker, ...otherLinks] : otherLinks;
   const rating = validRating(m.rating);
   const sourceName = displayText(m.source.name);
   const sourceAuthor = displayText(m.source.author);
@@ -624,23 +632,8 @@ export default async function ReviewPage({ params }: { params: Promise<{ slug: s
             )}
             {priced.length > 0 && <p className="small muted" style={{ margin: "12px 0 0" }}>Prices and availability can change at the seller; always confirm the final price there.</p>}
             {/* Direct links built only from stored URLs: never a price on their own. */}
-            {retailerLinks.length > 0 && (
-              <div className="where-to-buy">
-                <h3>{offers.length ? "More places to look" : "Where to buy"}</h3>
-                <ul>
-                  {retailerLinks.map((l) => (
-                    <li key={l.url}>
-                      <a href={l.url} rel="nofollow noopener" target="_blank">
-                        {l.label}
-                        <span className="visually-hidden"> (opens in a new tab)</span>
-                      </a>
-                      {l.kind === "official" && displayText(l.merchant) && <span className="small muted"> · {l.merchant}</span>}
-                    </li>
-                  ))}
-                </ul>
-                <p className="small muted">Links go to the retailer or the maker&rsquo;s site.</p>
-              </div>
-            )}
+            <PlainLinks links={retailerLinks} hasOffers={offers.length > 0} />
+            <ToolLinks links={toolLinks} />
             <p className="disclosure">
               {offers.some((o) => o.affiliated) ? "Made4Buyers may earn a commission from purchases made through some links on this page." : "Links to sellers are plain links; we earn nothing from them."} <Link href="/disclosure">Affiliate disclosure</Link>
             </p>

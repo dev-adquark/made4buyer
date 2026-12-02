@@ -24,6 +24,7 @@ import { judgePage, type Judgement } from "./judge";
 import { CONFIRMED_REASON, checkOfficialUrl, listMappings, officialModeImage, ownerPhotoAllowed, pageDomains, sharesPage } from "./mapping";
 import { looksLikeGraphic, pageNamesImage } from "./names";
 import { lastCheckedTimes, markChecked, turnOrder } from "./order";
+import { recordPageOutcome } from "./page-gone";
 
 /**
  * reviewed-price-check: for each reviewed product with an admin-confirmed official URL (or an
@@ -302,7 +303,12 @@ export async function runReviewedPriceCheck(trigger: string, opts: CheckOptions 
         const note = await recordAutoOutcome(t.identity.id, row, now).catch((error: unknown) => (log.warn("auto row outcome failed", { stage: "COMMERCE", error: String(error).slice(0, 200) }), null));
         if (note) row.reason = `${row.reason ?? ""} [${note}]`.slice(0, 500);
       }
-      if (turnTaken && !opts.dryRun) await markChecked(t.identity.id, now);
+      if (turnTaken && !opts.dryRun) {
+        // The public "buy at the maker" link hides only a page recorded gone (404, 410, DNS); a working read clears it.
+        const ok = row.status === "PRICE" || row.status === "NO_PRICE";
+        if (ok || row.status === "REJECTED" || row.status === "FETCH_FAILED") await recordPageOutcome(t.identity.id, t.url, ok ? null : String(row.reason ?? "").split(":")[0], now);
+        await markChecked(t.identity.id, now);
+      }
     }
   };
 

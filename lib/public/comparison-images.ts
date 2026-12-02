@@ -57,16 +57,24 @@ export function comparisonRowsFrom(stored: ReadonlyMap<string, string>): Compari
   return mergeComparisonRows(comparisonImageRows(verifiedMakers(auto)), auto);
 }
 
-/** One file read and one query per request. An unreadable store leaves the file's own images. */
-export const comparisonImages = cache(async (): Promise<Map<string, ComparisonTile[]>> => {
+/** The stored settings rows the tiles and links read: one query per request. An unreadable store leaves the file's own rows. */
+const storedValues = cache(async (): Promise<Map<string, string>> => {
   const stored = await db.automationSetting
     .findMany({ where: { OR: [{ key: { startsWith: STATE_PREFIX } }, { key: { startsWith: AUTO_PREFIX } }] }, select: { key: true, value: true } })
     .catch((error: unknown) => {
       log.warn("comparison image states unreadable", { stage: "IMAGE_ENRICHMENT", error: String(error).slice(0, 200) });
       return [];
     });
-  const values = new Map(stored.map((s) => [s.key, s.value]));
-  const rows = comparisonRowsFrom(values);
+  return new Map(stored.map((s) => [s.key, s.value]));
+});
+
+/** The merged rows (hand-made file + automatic) of every comparison, with each tool's verified official page. */
+export const comparisonRows = cache(async (): Promise<ComparisonImageRow[]> => comparisonRowsFrom(await storedValues()));
+
+/** One file read and one query per request. An unreadable store leaves the file's own images. */
+export const comparisonImages = cache(async (): Promise<Map<string, ComparisonTile[]>> => {
+  const values = await storedValues();
+  const rows = await comparisonRows();
   if (!rows.length) return new Map();
   return comparisonTileSets(rows, values);
 });
