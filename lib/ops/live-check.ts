@@ -76,6 +76,8 @@ async function pexels() {
 /** Price search: the engine answers the sample query, and how many of its results pass the site's checks. */
 async function priceSearch() {
   if (!config.priceSearch.url()) return add("priceSearch", "BLOCKED_BY_ENVIRONMENT", { missing: "PRICE_SEARCH_API_URL" });
+  // The price key is for a visitor's own search only: the go-live check never calls the engine unless PRICE_SEARCH_PROBE=true is set deliberately.
+  if (process.env.PRICE_SEARCH_PROBE !== "true") return add("priceSearch", "OK", { configured: true, keySet: Boolean(config.priceSearch.key()), probed: false, note: "not called: the key is used only when a visitor searches (set PRICE_SEARCH_PROBE=true to probe once, which spends from the daily limit)" });
   const p = await probePriceSearch(arg("product") ?? "laptop");
   if (!p.ok) return add("priceSearch", p.httpStatus === 401 || p.httpStatus === 403 ? "AUTH_FAILED" : p.httpStatus === 429 ? "RATE_LIMITED" : "PROVIDER_ERROR", { reason: p.reason, httpStatus: p.httpStatus });
   if (p.raw === 0) return add("priceSearch", "EMPTY", { httpStatus: p.httpStatus, note: "the engine answered but returned no results for the sample query" });
@@ -249,7 +251,7 @@ export async function integrationReadiness(now = new Date()): Promise<Integratio
     rows.push(row({ key: "pexels", name: "Pexels images", missingEnv: need("PEXELS_API_KEY"), optionalMissing: [], success: latest(ok?.createdAt, liveOkAt("pexels")), error: liveError("pexels") }));
   }
   // Price search (the owner's price engine)
-  rows.push(row({ key: "priceSearch", name: "Price search engine", missingEnv: need("PRICE_SEARCH_API_URL"), optionalMissing: need("PRICE_SEARCH_API_KEY"), success: liveOkAt("priceSearch"), error: liveError("priceSearch"), note: "Queried live from the search page and /api/price-search; results are validated before they are shown." }));
+  rows.push(row({ key: "priceSearch", name: "Price search engine", missingEnv: need("PRICE_SEARCH_API_URL"), optionalMissing: need("PRICE_SEARCH_API_KEY"), success: liveOkAt("priceSearch"), error: liveError("priceSearch"), note: "Queried live only when a visitor submits a search (search page, same-origin /api/price-search); results are validated before they are shown and then saved to the product table." }));
   // Content rewrite (Claude API)
   {
     const ok = await jobRun("content-rewrite", "SUCCEEDED");

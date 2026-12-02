@@ -1,23 +1,21 @@
 import { db } from "@/lib/db";
-import { reservePaidCall } from "@/lib/ops/api-guard";
-import { productFeedReservation } from "@/lib/ops/daily-ledger";
 import { config } from "@/lib/config";
 import { log } from "@/lib/log";
-import { safeFetch } from "@/lib/net/safe-fetch";
-import { normalizePriceHit, resultList, type PriceHit } from "@/lib/price-search/normalize";
+import { normalizePriceHit, type PriceHit } from "@/lib/price-search/normalize";
 import { displayText } from "@/lib/public/display";
 import { dedupeBy, inferTypes, matchItem, nameSellerKey, normaliseText, parseQuery, termVariants } from "@/lib/public/rank";
 import { FEED_CANDIDATES, feedSearchWhere, rankFeedRows, textOf } from "./search";
 import { feedCategoryIs } from "@/lib/public/filed";
 import { CATEGORY_BY_SLUG, COMPUTER_CATEGORIES } from "@/lib/taxonomy/definitions";
-import { APIFY_MAX_AGE_DAYS, getFeedHealth, MIN_DAYS_BETWEEN_RUNS, mirrorApifyProducts, recordApiRun, startApifyFallback } from "./fallback";
+import { APIFY_MAX_AGE_DAYS } from "./fallback";
 
 /**
- * Daily product feed (job "daily-products"): reads the owner's price API deals feed once a day and
- * keeps every valid product in feed_products, so the site grows by new products every day and a
- * search finds them. Same validation as live price results: a product without a name, a positive
- * price in a real currency and a public https link is skipped, never repaired.
- * Nothing is deleted: a product the feed has not listed for PRODUCT_FEED_MAX_AGE_DAYS stops being shown.
+ * The stored products (table feed_products): what a visitor's own live search published (lib/feed/live-publish.ts)
+ * and the products mirrored from the Apify commerce engine (lib/feed/fallback.ts). No code here calls the price API:
+ * its key is used only for a visitor's manual search (lib/price-search/client.ts).
+ * Same validation as live price results: a product without a name, a positive price in a real currency
+ * and a public https link is skipped, never repaired.
+ * Nothing is deleted: a product not seen for PRODUCT_FEED_MAX_AGE_DAYS stops being shown.
  */
 
 const STORE_NAMES: Record<string, string> = { bestbuy: "Best Buy", johnlewis: "John Lewis", mediamarkt: "MediaMarkt", pccomponentes: "PcComponentes", elcorteingles: "El Corte Inglés", ebay: "eBay" };
@@ -75,92 +73,6 @@ export function feedRow(raw: unknown, now = Date.now(), maxAgeMs = config.produc
     inStock: typeof raw.inStock === "boolean" ? raw.inStock : null,
     lastSeenAt,
   };
-}
-
-export type FeedRunResult = { status: string; reason?: string; fetched?: number; valid?: number; added?: number; updated?: number; skipped?: number; categories?: { queries: number; products: number; added: number; failed: number; notReached: number }; trigger?: string };
-
-const authed = (key: string) => ({ Accept: "application/json", Authorization: `Bearer ${key}` });
-
-/** A stored product's price is refreshed at most every 14 days (13 with slack for the weekly slot); new products are added every run. */
-const REFRESH_AFTER_MS = 13 * 86_400_000;
-
-/** Adds new products; refreshes an existing one only when its stored data is two weeks old. Returns the counts. */
-async function saveRows(rows: FeedRow[]): Promise<{ added: number; updated: number }> {
-  if (!rows.length) return { added: 0, updated: 0 };
-  const stored = new Map((await db.feedProduct.findMany({ where: { externalKey: { in: rows.map((r) => r.externalKey) } }, select: { externalKey: true, lastSeenAt: true } })).map((e) => [e.externalKey, e.lastSeenAt.getTime()]));
-  const now = Date.now();
-  const due = rows.filter((r) => {
-    const seen = stored.get(r.externalKey);
-    return seen === undefined || now - seen >= REFRESH_AFTER_MS;
-  });
-  for (let i = 0; i < due.length; i += 100) {
-    await db.$transaction(due.slice(i, i + 100).map((r) => db.feedProduct.upsert({ where: { externalKey: r.externalKey }, create: r, update: { ...r, externalKey: undefined } })));
-  }
-  const added = due.filter((r) => !stored.has(r.externalKey)).length;
-  return { added, updated: due.length - added };
-}
-
-function dedupe(raws: unknown[], toRow: (r: unknown) => FeedRow | null): FeedRow[] {
-  const seen = new Set<string>();
-  const rows: FeedRow[] = [];
-  for (const r of raws) {
-    const row = toRow(r);
-    if (row && !seen.has(row.externalKey)) {
-      seen.add(row.externalKey);
-      rows.push(row);
-    }
-  }
-  return rows;
-}
-
-/**
- * The weekly job (Monday; scheduled runs are at least 6 days apart). API mode: the price API (deals feed, then every category), counting runs that bring
- * no valid product; three in a row switch to Apify mode (lib/feed/fallback.ts). Apify mode: the API is
- * not called; the products the Apify commerce engine scraped are mirrored instead.
- */
-export async function runProductFeed(trigger: string): Promise<FeedRunResult & { mode?: string; fallback?: unknown }> {
-  const key = config.productFeed.key();
-  if (!key) return { status: "NOT_CONFIGURED", reason: "RIGHTPRICE_API_KEY is not set", trigger };
-  const health = await getFeedHealth();
-  if (health.mode === "APIFY") {
-    const mirrored = await mirrorApifyProducts();
-    return { status: "OK", mode: "APIFY", reason: `price API switched off since ${health.switchedAt} (${health.lastError ?? "failed 3 runs in a row"}); products come from the Apify engine. Admin → Jobs → product-feed-use-api returns to the API.`, fallback: mirrored, trigger };
-  }
-  if (trigger === "cron" && health.lastRunAt && Date.now() - Date.parse(health.lastRunAt) < MIN_DAYS_BETWEEN_RUNS * 86_400_000) return { status: "SKIPPED", mode: "API", reason: `not due: the last run was ${health.lastRunAt}; the feed runs once a week`, trigger };
-  const result = await runApiFeed(key, trigger);
-  // Not called for lack of budget: not a failure of the price API (never counts towards the Apify switch).
-  if (result.notCalled) return { ...result, mode: "API" };
-  const ok = result.status === "OK";
-  const counted = await recordApiRun(ok, ok ? null : (result.reason ?? result.status), trigger);
-  if (counted.switched) return { ...result, mode: "APIFY", fallback: { switched: true, apify: await startApifyFallback(trigger), mirrored: await mirrorApifyProducts() } };
-  return { ...result, mode: "API", ...(ok ? {} : { fallback: { consecutiveFailures: counted.failures, switchesAt: 3 } }) };
-}
-
-async function runApiFeed(key: string, trigger: string): Promise<FeedRunResult & { notCalled?: true }> {
-  // ONE call per run: the deals feed at its largest page. Every product of the week comes from it.
-  const u = new URL(`${config.productFeed.base()}/deals`);
-  // The page is sized so that even a full answer cannot cost more than what is reserved for it.
-  const { limit, usd, perResultUsd } = productFeedReservation();
-  u.searchParams.set("limit", String(limit));
-  const paid = await reservePaidCall("rightprice", usd);
-  if (!paid.ok) return { status: paid.code.startsWith("BUDGET_") ? paid.code : "SKIPPED", reason: paid.reason, trigger, notCalled: true };
-  const res = await safeFetch(u.toString(), { headers: authed(key), timeoutMs: 60_000, maxRedirects: 2, readBody: true, maxBytes: 8_000_000 });
-  if (!res.ok || res.body == null) return { status: res.status === 401 || res.status === 403 ? "AUTH_FAILED" : "FAILED", reason: res.error ? `${res.error.kind}: ${res.error.message}` : `HTTP ${res.status}`, trigger };
-  let body: unknown;
-  try {
-    body = JSON.parse(res.body);
-  } catch {
-    return { status: "FAILED", reason: "the feed response was not JSON", trigger };
-  }
-  const raws = resultList(isObj(body) && Array.isArray(body.deals) ? { results: body.deals } : body);
-  // Billed per result returned. An empty or unreadable answer keeps the whole reservation counted.
-  if (raws.length) await paid.settle(raws.length * perResultUsd);
-  const now = Date.now();
-  const rows = dedupe(raws, (r) => feedRow(r, now));
-  const saved = await saveRows(rows);
-  if (!rows.length) return { status: raws.length ? "FAILED" : "SKIPPED", reason: raws.length ? "none of the feed products passed validation" : "the feed returned no products", fetched: raws.length, valid: 0, trigger };
-  log.info("product feed", { fetched: raws.length, valid: rows.length, added: saved.added });
-  return { status: "OK", fetched: raws.length, valid: rows.length, added: saved.added, updated: saved.updated, skipped: raws.length - rows.length, trigger };
 }
 
 const daysAgo = (d: number) => new Date(Date.now() - d * 86_400_000);

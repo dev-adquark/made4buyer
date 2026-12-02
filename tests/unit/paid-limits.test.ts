@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { config } from "@/lib/config";
 import { apifyRunQuery } from "@/lib/ops/api-guard";
-import { productFeedReservation, reserveDailySpend } from "@/lib/ops/daily-ledger";
+import { reserveDailySpend } from "@/lib/ops/daily-ledger";
 import { withEnv } from "../support/env";
 
 // No database in this file: every ledger read and write fails.
@@ -28,16 +28,8 @@ describe("paid API limits", () => {
   });
 
   it("cost estimates cannot be set to zero or below the known price", () => {
-    restore = withEnv({ PRICE_SEARCH_COST_PER_RESULT_USD: "0", PRODUCT_FEED_COST_PER_RESULT_USD: "0", KEYWORD_TO_BLOG_CALL_COST_USD: "0", REWRITE_CALL_COST_USD: "0" });
-    expect([config.priceSearch.costPerResultUsd(), config.productFeed.costPerResultUsd(), config.paid.keywordToBlogCallUsd(), config.paid.rewriteCallUsd()]).toEqual([0.0035, 0.0035, 0.5, 0.15]);
-  });
-
-  it("the product feed page is sized so a full answer costs no more than its reservation", () => {
-    expect(productFeedReservation()).toMatchObject({ limit: 500, usd: 1.75 });
-    restore = withEnv({ PRODUCT_FEED_COST_PER_RESULT_USD: "0.01" });
-    const r = productFeedReservation();
-    expect(r.limit).toBe(175);
-    expect(r.usd).toBeLessThanOrEqual(1.75);
+    restore = withEnv({ PRICE_SEARCH_COST_PER_RESULT_USD: "0", KEYWORD_TO_BLOG_CALL_COST_USD: "0", REWRITE_CALL_COST_USD: "0" });
+    expect([config.priceSearch.costPerResultUsd(), config.paid.keywordToBlogCallUsd(), config.paid.rewriteCallUsd()]).toEqual([0.0035, 0.5, 0.15]);
   });
 
   it("an Apify run gets a fixed maximum charge and a timeout whose compute that maximum pays for", () => {

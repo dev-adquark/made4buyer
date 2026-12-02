@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { cleanQuery, MIN_QUERY_LENGTH, searchPrices } from "@/lib/price-search/client";
+import { liveSearchDecision } from "@/lib/price-search/guard";
 import { memoryRateLimit } from "@/lib/security/rate-limit";
-import { clientIp } from "@/lib/security/request";
+import { clientIp, isSameOrigin } from "@/lib/security/request";
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
@@ -20,6 +21,8 @@ export async function GET(req: Request) {
   }
   const q = cleanQuery(new URL(req.url).searchParams.get("q") ?? "");
   if (q.length < MIN_QUERY_LENGTH) return NextResponse.json({ status: "BAD_QUERY", query: q, hits: [] }, { headers: { "Cache-Control": "no-store" } });
-  const result = await searchPrices(q);
+  // Only this site's own pages (a browser fetch from the same origin) may spend the paid key; anything else gets no live call.
+  const live = isSameOrigin(req) && liveSearchDecision(req.headers).live;
+  const result = await searchPrices(q, { live });
   return NextResponse.json({ status: result.status, query: result.query, hits: result.hits }, { headers: { "Cache-Control": result.status === "OK" ? "public, s-maxage=300, stale-while-revalidate=60" : "no-store" } });
 }

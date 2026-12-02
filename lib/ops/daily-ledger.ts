@@ -26,8 +26,7 @@ const round = (n: number) => Math.round(n * 1e6) / 1e6;
 const EPSILON = 1e-9;
 
 /**
- * Monday headroom: the jobs the owner relies on run on Monday at 02:30 (daily-article) and 04:20 UTC
- * (daily-products), after visitors' live searches and, on a Monday 1st/15th, many commerce passes.
+ * Monday headroom: the job the owner relies on runs on Monday at 02:30 (daily-article), after visitors' live searches and, on a Monday 1st/15th, many commerce passes.
  * From the start of the Monday business day until 06:00 UTC every OTHER paid call is refused when it
  * would eat the part of the cap these jobs have not reserved yet. Afterwards it is free for all.
  */
@@ -35,15 +34,7 @@ export const PRIORITY_RELEASE_UTC = "06:00:00Z";
 type Priority = { job: string; api: string; usd: () => number; configured: () => boolean };
 const PRIORITY: Priority[] = [
   { job: "daily-article", api: "keyword-to-blog", usd: () => config.paid.keywordToBlogCallUsd(), configured: () => config.aiGuides.autoGenerate() && Boolean(config.aiGuides.url() && config.aiGuides.key()) },
-  { job: "daily-products", api: "rightprice", usd: () => productFeedReservation().usd, configured: () => Boolean(config.productFeed.key()) },
 ];
-
-/** How many results one product-feed run may ask for, and the worst-case cost reserved for it. */
-export function productFeedReservation(): { limit: number; usd: number; perResultUsd: number } {
-  const perResultUsd = config.productFeed.costPerResultUsd();
-  const limit = Math.max(1, Math.min(config.productFeed.limit(), Math.floor(config.productFeed.maxRunUsd() / perResultUsd + EPSILON)));
-  return { limit, usd: round(limit * perResultUsd), perResultUsd };
-}
 
 const holdingDay = (day: string, now: number) => new Date(`${day}T00:00:00Z`).getUTCDay() === 1 && now < Date.parse(`${day}T${PRIORITY_RELEASE_UTC}`);
 

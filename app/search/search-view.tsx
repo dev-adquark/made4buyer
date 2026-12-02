@@ -48,8 +48,11 @@ export function searchType(raw: string | undefined): TypeValue {
   return TYPES.find((t) => t.value && t.value.toLowerCase() === (raw ?? "").toLowerCase())?.value ?? null;
 }
 
-/** Search results for a trimmed query (at most 100 characters; empty = the search landing view). */
-export async function SearchView({ q, type }: { q: string; type: TypeValue }) {
+/**
+ * Search results for a trimmed query (at most 100 characters; empty = the search landing view).
+ * `live` = the request is a visitor's own search (app/search/q/page.tsx decides: not a crawler, prefetch or script, within the per-IP limit); only then may the paid price engine be called.
+ */
+export async function SearchView({ q, type, live = false }: { q: string; type: TypeValue; live?: boolean }) {
   const contentType = type === "DEALS" ? null : type;
   const commerceWanted = q.length >= 2 && (type === null || type === "DEALS");
   const [found, groups, categories, commerce, priced, feedHits] = await Promise.all([
@@ -57,7 +60,7 @@ export async function SearchView({ q, type }: { q: string; type: TypeValue }) {
     q.length >= 2 ? cachedSearchGroups(q) : Promise.resolve(null),
     cachedCategoryCounts(),
     commerceWanted ? searchCommerce(q).catch(() => NO_COMMERCE) : Promise.resolve(NO_COMMERCE),
-    commerceWanted ? searchPrices(q) : Promise.resolve(null),
+    commerceWanted ? searchPrices(q, { live }) : Promise.resolve(null),
     commerceWanted ? searchFeedProducts(q) : Promise.resolve([]),
   ]);
   const results = found.rows.slice(0, SEARCH_LIMIT);

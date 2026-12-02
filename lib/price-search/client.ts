@@ -1,4 +1,6 @@
 import { unstable_cache } from "next/cache";
+import { after } from "next/server";
+import { publishLiveHits } from "@/lib/feed/live-publish";
 import { config } from "@/lib/config";
 import { log } from "@/lib/log";
 import { safeFetch } from "@/lib/net/safe-fetch";
@@ -29,7 +31,7 @@ export type PriceSearchResult =
   | { status: "OK"; query: string; hits: PriceHit[] }
   /** Today's live-search limit is reached: `hits` is the answer saved earlier for this query (possibly none). */
   | { status: "LIMIT_REACHED"; query: string; hits: PriceHit[]; reason: string }
-  | { status: "NOT_CONFIGURED" | "BAD_QUERY" | "ERROR"; query: string; hits: []; reason: string };
+  | { status: "NOT_CONFIGURED" | "BAD_QUERY" | "ERROR" | "NOT_LIVE"; query: string; hits: []; reason: string };
 
 /** The query as it is sent and cached: trimmed, whitespace collapsed, at most 100 characters. */
 export function cleanQuery(q: string): string {
@@ -103,27 +105,52 @@ const cachedSearch = (query: string, onCall: () => void) =>
     { revalidate: Math.max(1, config.priceSearch.cacheSeconds()), tags: [PRICE_SEARCH_TAG] },
   )();
 
-/** The prices matching a query (see the module comment). Never throws. */
-export async function searchPrices(rawQuery: string): Promise<PriceSearchResult> {
+/**
+ * After a real engine call: the validated hits are published (saved to the product table) once the
+ * response has been sent. Never throws; outside a Next request (tests, scripts) it saves at once.
+ */
+async function publishAfterResponse(hits: PriceHit[]): Promise<void> {
+  if (!hits.length) return;
+  const run = () => publishLiveHits(hits).then(() => undefined, () => undefined);
+  try {
+    after(run);
+  } catch {
+    await run();
+  }
+}
+
+/**
+ * The prices matching a query (see the module comment). Never throws.
+ * `live: false` (a crawler, a prefetch, a non-browser client: lib/price-search/guard.ts) never calls the engine
+ * and so never spends the key; a good answer that is already cached is not served either (the caller shows stored products).
+ * Only a call that really reached the engine publishes its hits; cached answers and saved answers do not.
+ */
+export async function searchPrices(rawQuery: string, opts: { live?: boolean } = {}): Promise<PriceSearchResult> {
   const query = cleanQuery(rawQuery);
+  if (opts.live === false) return { status: "NOT_LIVE", query, hits: [], reason: "live search runs only for a visitor's own search" };
   if (!priceSearchConfigured()) return { status: "NOT_CONFIGURED", query, hits: [], reason: "PRICE_SEARCH_API_URL is not set" };
   if (query.length < MIN_QUERY_LENGTH) return { status: "BAD_QUERY", query, hits: [], reason: "the query is too short" };
   try {
     let hits: PriceHit[];
+    let engineCalled = false;
     if (config.priceSearch.cacheSeconds() > 0) {
       let called = false;
       try {
         hits = await cachedSearch(query, () => (called = true));
+        engineCalled = called;
       } catch (error) {
         // Never a second paid call: once the engine was asked, the failure is final.
         if (called || isEngineError(error) || isLimitError(error)) throw error;
         // The data cache itself is unavailable (outside a Next request, tests): ask the engine directly, once.
         log.debug("price search cache unavailable; calling the engine directly", { error: String(error).slice(0, 120) });
         hits = await callEngine(query);
+        engineCalled = true;
       }
     } else {
       hits = await callEngine(query);
+      engineCalled = true;
     }
+    if (engineCalled) await publishAfterResponse(hits);
     // The price window is re-applied on read: a cached hit whose stated check time has since aged out is dropped.
     const now = Date.now();
     const maxAge = priceMaxAgeMs();

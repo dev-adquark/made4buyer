@@ -502,7 +502,7 @@ describe("free only, weekly, importable", () => {
     const paid = vi.fn(async () => 1);
     await freeFetchOnly((u) => u.hostname === "www.acme-gear.com", async () => {
       expect(await guardedApiCall({ api: "apify", unit: "t", trigger: "t", call: paid })).toMatchObject({ status: "SKIPPED", code: "FREE_ONLY" });
-      expect(await reservePaidCall("rightprice")).toMatchObject({ ok: false, code: "FREE_ONLY" });
+      expect(await reservePaidCall("rewrite")).toMatchObject({ ok: false, code: "FREE_ONLY" });
       expect((await safeFetch("https://api.apify.com/v2/acts")).error?.kind).toBe("BLOCKED_HOST");
     });
     expect(paid).not.toHaveBeenCalled();

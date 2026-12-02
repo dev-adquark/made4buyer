@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import { db } from "@/lib/db";
 import { acquireLock, releaseLock } from "@/lib/jobs/lock";
 import { log } from "@/lib/log";
-import { productFeedReservation, reserveDailySpend, settleDailySpend } from "./daily-ledger";
+import { reserveDailySpend, settleDailySpend } from "./daily-ledger";
 import { checkSchema } from "./schema-check";
 
 /**
@@ -30,7 +30,7 @@ import { checkSchema } from "./schema-check";
  * serial() makes calls to one API one at a time (no parallel calls) within the process.
  */
 
-export type PaidApi = "apify" | "pexels" | "image-service" | "keyword-to-blog" | "content-api" | "rewrite" | "rightprice";
+export type PaidApi = "apify" | "pexels" | "image-service" | "keyword-to-blog" | "content-api" | "rewrite";
 
 /**
  * One job run may spend at most RUN_BUDGET_USD across ALL paid APIs together, and all callers
@@ -52,8 +52,6 @@ function defaultCallCostUsd(api: PaidApi): number {
       return config.paid.contentApiCallUsd();
     case "image-service":
       return config.paid.imageServiceCallUsd();
-    case "rightprice":
-      return productFeedReservation().usd;
     default:
       return 0; // pexels: free tier. apify: status and dataset reads (a run start states its maximum).
   }

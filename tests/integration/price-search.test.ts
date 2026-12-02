@@ -81,7 +81,7 @@ describe("probePriceSearch (go-live check)", () => {
 });
 
 describe("GET /api/price-search", () => {
-  const get = (q: string) => getPriceSearch(new Request(`https://made4buyers.com/api/price-search?q=${encodeURIComponent(q)}`, { headers: { "x-forwarded-for": "203.0.113.9" } }));
+  const get = (q: string) => getPriceSearch(new Request(`https://made4buyers.com/api/price-search?q=${encodeURIComponent(q)}`, { headers: { "x-forwarded-for": "203.0.113.9", "sec-fetch-site": "same-origin", "user-agent": "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 Safari/605.1.15" } }));
 
   it("returns the validated hits without the key or any internal field", async () => {
     reply = () => ({ body: { results: [item({ internalId: "secret-row-1" })] } });

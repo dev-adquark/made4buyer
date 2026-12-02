@@ -6,7 +6,7 @@ import { integrationStatus } from "@/lib/config";
 import { db } from "@/lib/db";
 import { jobOutcome, JOBS } from "@/lib/jobs/registry";
 import { apifyConfigured } from "@/lib/pipeline/apify";
-import { paidSpendToday, productFeedReservation } from "@/lib/ops/daily-ledger";
+import { paidSpendToday } from "@/lib/ops/daily-ledger";
 import { affiliateCost, apifyCommerceCost, apifyReviewCost, contentApiCost, gscCost, keywordToBlogCost, pexelsCost, rewriteCost, type CostInfo } from "@/lib/ops/api-costs";
 
 const FREE: CostInfo = { nature: "FREE", label: "Free", detail: "No external paid/quota API is called." };
@@ -45,8 +45,6 @@ function jobCosts(review: CostInfo, commerce: CostInfo, kwToBlog: CostInfo, pexe
     "brand-logos": FREE,
     "commerce-direct-crawl": FREE,
     "deal-price-recheck": FREE,
-    "daily-products": { nature: "PAID_UNTRACKED", label: `Paid · up to $${productFeedReservation().usd.toFixed(2)} per run`, detail: "One call to the price API, billed per result returned; reserved from the daily paid limit." },
-    "product-feed-use-api": FREE,
     "commerce-multibrand-crawl": commerce,
   };
 }
@@ -83,8 +81,6 @@ const DESCRIPTIONS: Record<keyof typeof JOBS, string> = {
   "data-audit": "Scan published content and commerce data for unverified, stale, conflicting, duplicate, broken and unsourced items (Admin → Data audit); the only fix is FRESH→STALE for offers past the public price window, audited. Never deletes or rewrites.",
   "deals-weekly-refresh": "Weekly deals refresh (slot set in Admin → Commerce; default Sunday 06:00 UTC). Called daily; runs once per week: collect runs → stale offers → price re-check runs for brands with deals → discovery for brands not crawled in 7 days → every offer link → official verification → data audit → summary. Resumable across invocations (hourly discover passes continue it); one brand failing never stops it. Run now forces a sweep.",
   "brand-logos": "Official brand logos for brands never checked, checked over 30 days ago or FAILED over a day ago (BRAND_LOGOS_PER_RUN, default 15; robots.txt respected, ≤ 1 request/s per site): the official home page's JSON-LD Organization logo, else its SVG / ≥ 96 px icons (on the brand's own domain only), else the Wikidata item with the brand's official website and name → its Commons logo (free licence). Every file is fetched and checked; nothing is guessed. Admin overrides (Sources) are never overwritten.",
-  "daily-products": "Once a week (Monday 04:20 UTC; a scheduled run is skipped if the last one was under 6 days ago), free of Apify while the price API works: reads the product feed (RIGHTPRICE_API_KEY), in one call (the page is sized to PRODUCT_FEED_MAX_RUN_USD, $1.75 = 500 results, reserved from the daily paid limit) and adds every valid product with a photo to the Products page, to search and to Find my match (categories without reviews). Nothing is deleted; products the feed stops listing disappear after a week. Three runs in a row with no valid product switch the feed to Apify mode: the API is no longer called, one Apify commerce run is started (existing budget and switches), and the products that engine scrapes are mirrored every day.",
-  "product-feed-use-api": "Not scheduled. Run now puts the product feed back on the price API after it switched to Apify mode (three daily runs in a row with no valid product). There is no automatic way back.",
   "deal-price-recheck": "Four passes, every Monday (each cron entry runs once a week), free (no Apify): re-reads the current price of every deal (list price above price) last checked over 20 hours ago, straight from the brand's own product page (robots.txt respected), most deals first, within a 230 s budget. A price that moved is updated, an ended deal stops showing, and a live one stays inside the public price window. Never changes a brand's discovery schedule.",
   "commerce-direct-crawl": "Two passes, every Monday (each cron entry runs once a week), no Apify: for up to COMMERCE_DIRECT_BRANDS_PER_RUN (15) due brands per pass, discovers product URLs the same way commerce-discover does (sitemap, robots.txt respected), then fetches each page directly (a plain HTTP GET) and runs it through the same normalize/match/offer pipeline. No budget, no cloud actor, no cost. Independent of commerce-discover/commerce-collect; a brand crawled by either keeps the same next-crawl schedule.",
   "commerce-multibrand-crawl": "One Apify call for every due brand (up to COMMERCE_BRANDS_PER_RUN) instead of one call per brand: the page function resolves each page's own brand by hostname. Admin-triggered only (no cron entry yet); a brand with a permanent error (an Apify account/permission block) or nothing to crawl is left out of the call, not retried.",

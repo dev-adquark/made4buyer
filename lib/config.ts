@@ -63,18 +63,9 @@ export const config = {
    * searches. Server-side only. Not configured = the site simply shows no price results.
    * The engine is called with the query in `queryParam` (GET) or as JSON { [queryParam]: q, limit } (POST).
    */
-  /** The daily product feed (lib/feed/products.ts): the owner's price API, deals endpoint. */
+  /** Stored products (lib/feed/products.ts): how long a product stays shown after it was last seen. No API key: nothing scheduled calls the price API. */
   productFeed: {
-    base: () => (str("RIGHTPRICE_API_BASE") ?? "https://rightprice.site/api/v1").replace(/\/+$/, ""),
-    key: () => str("RIGHTPRICE_API_KEY") ?? str("PRICE_SEARCH_API_KEY"),
-    limit: () => num("PRODUCT_FEED_LIMIT", 500, 1, 500),
-    /** Worst case per result returned; the request is sized so a run cannot cost more than maxRunUsd. */
-    costPerResultUsd: () => num("PRODUCT_FEED_COST_PER_RESULT_USD", 0.0035, 0.0035, 1),
-    maxRunUsd: () => num("PRODUCT_FEED_MAX_RUN_USD", 1.75, 0.0035, 2),
-    /** Feed products last seen longer ago than this are not shown. */
     maxAgeDays: () => num("PRODUCT_FEED_MAX_AGE_DAYS", 21, 1, 60),
-    /** Pause between the category searches (the API allows 60 a minute). */
-    queryDelayMs: () => num("PRODUCT_FEED_QUERY_DELAY_MS", 1100, 0, 10_000),
   },
 
   priceSearch: {
@@ -261,7 +252,6 @@ export function integrationStatus() {
     contentApi: state(Boolean(config.contentApi.url())),
     apify: state(Boolean(config.apify.token())),
     priceSearch: state(Boolean(config.priceSearch.url())),
-    productFeed: state(Boolean(config.productFeed.key())),
     aiGuides: state(Boolean(config.aiGuides.url() && config.aiGuides.key())),
     imageProvider: state(Boolean(config.images.enrichmentUrl() || config.images.pexelsKey())),
     imageCdn: state(Boolean(config.images.cdnTemplate())),

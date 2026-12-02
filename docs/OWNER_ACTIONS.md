@@ -150,8 +150,8 @@ stored affiliate link on the next run.
 ## 6a1. Limits enforced by the server
 
 - **One day, at most $5** across all paid APIs together (`TOTAL_PAID_DAILY_CAP_USD`, default and maximum 5; India business day, so it restarts at 18:30 UTC). Live search, cron jobs, Admin "Run now", go-live checks and scripts reserve each call's worst-case cost in one database ledger (`lib/ops/daily-ledger.ts`) before calling. A call that does not fit is not made; if the ledger cannot be read or written, no paid call is made. Free calls are unaffected. A blocked job shows `BUDGET_EXHAUSTED` (or `BUDGET_UNVERIFIED`) in Admin → Jobs, which also shows today's total. It is not retried: use Run now on a later day, or wait for its next week.
-- **Reserved per call:** Apify run $0.25 (one brand), $0.50 per review source, $1 (many brands), sent as the run's `maxTotalChargeUsd` and never given back; product feed $1.75 and live search $0.14 (both given back down to the results returned); Keyword-to-Blog $0.50; rewrite $0.15; content API $0.05; image service $0.01. These are the app's estimates: compare them with the real invoices.
-- **Monday:** until 06:00 UTC other calls leave $2.25 for `daily-article` (02:30) and `daily-products` (04:20). On other 1st/15th days the early commerce passes can use the whole day, so review scraping and rewrites may be blocked.
+- **Reserved per call:** Apify run $0.25 (one brand), $0.50 per review source, $1 (many brands), sent as the run's `maxTotalChargeUsd` and never given back; live search $0.14 (given back down to the results returned); Keyword-to-Blog $0.50; rewrite $0.15; content API $0.05; image service $0.01. These are the app's estimates: compare them with the real invoices.
+- **Monday:** until 06:00 UTC other calls leave $0.50 for `daily-article` (02:30). On other 1st/15th days the early commerce passes can use the whole day, so review scraping and rewrites may be blocked.
 - **One run, at most $2** (`lib/ops/api-guard.ts`, `RUN_BUDGET_USD`): a call that would pass $2 is not made. No retries, no duplicate call for one unit of work.
 - **Outside this limit:** anything not started by this deployment (Apify console schedules, other users of the same keys, a second deployment with its own database) and provider charges for storage or data transfer. Set a monthly usage limit in each provider's console too.
 - **A cron entry runs at most once a week** (`lib/jobs/weekly-gate.ts`, in the cron route): a second call within 6.9 days is refused before any work, whoever calls it. A failed run is not retried; it waits for its next scheduled week.
@@ -161,21 +161,11 @@ stored affiliate link on the next run.
 ### 6a1b. Live search daily limit
 Live search (the search page and `/api/price-search`) counts towards the $5 daily limit of all paid APIs (section 6a1); `PRICE_SEARCH_DAILY_CAP_USD` (default $5) can give it a lower limit of its own, per business day (Asia/Kolkata). Each engine call first reserves its worst case (results asked × `PRICE_SEARCH_COST_PER_RESULT_USD`, default $0.0035) in the database in one atomic statement, then gives back what the engine did not return (an empty or unreadable answer stays counted). At the limit live search is off until the next day; the search page shows the answer saved for that query, answers saved for related queries, and the site's stored products that share a word with it. If the counter cannot be read, live search is treated as off. Cached repeats cost nothing.
 
-## 6a2. Daily product feed
+## 6a2. Products published from visitors' searches
 
-The job `daily-products` (weekly, Monday 04:20 UTC) reads the deals feed of your price API with `RIGHTPRICE_API_KEY`
-(`lib/feed/products.ts`) and adds every valid product to the `feed_products` table. They appear on
-`/products` and in `/search`. It also searches the API for each category (`lib/feed/categories.ts`), so a
-category with no reviews opens its products on Find my match. Nothing is deleted; a product not listed for 7 days stops showing.
-Admin → Jobs → `daily-products` → Run now to run it immediately.
-Each run is exactly ONE call to the deals feed (up to 500 products, the API's maximum page); no per-category searches.
-New products are added every week; a stored product's price is refreshed only when it is two weeks old. Deploying makes no API call: data arrives only from the schedule (or Admin → Jobs → Run now), so `/products` stays empty until the first weekly run.
+The price API key (`PRICE_SEARCH_API_KEY`) is used ONLY when a visitor submits a search. There is no schedule, cron job, Admin job or background task that calls it (the former `daily-products` job and its `RIGHTPRICE_API_KEY` are removed). Crawlers, link prefetches and non-browser clients never trigger a live call: they get stored products only. The Admin go-live check does not call the engine either (set `PRICE_SEARCH_PROBE=true` only if you deliberately want one probe).
 
-Fallback: three weekly runs in a row that bring no valid product switch the feed to Apify mode
-(`lib/feed/fallback.ts`): the API is no longer called, one run of the existing Apify commerce engine
-is started (its monthly budget and switches apply), and the products that engine scrapes (its own
-biweekly schedule, unchanged) are mirrored into the feed every day. There is no automatic way back:
-Admin → Jobs → `product-feed-use-api` → Run now returns to the API.
+After a real live search, the validated results (name, positive price in a real currency, https seller link, own product photo, price window) are saved in `feed_products` (at most 25 per search, 1,000 new rows a day), so they show on `/products` and in `/search` by the site's normal rules. The same seller link updates its price and check time instead of adding a row. The visitor's query text is never stored with them. A product not seen for 21 days (`PRODUCT_FEED_MAX_AGE_DAYS`) stops showing. Nothing is deleted. If the database save fails, the visitor still sees the live result.
 
 ## 6b. Price search engine (optional)
 

@@ -35,7 +35,7 @@ afterAll(async () => {
 beforeEach(() => resetDb());
 
 async function html(q: string, type: "DEALS" | null = null) {
-  const { prelude } = await prerender(await SearchView({ q, type }));
+  const { prelude } = await prerender(await SearchView({ q, type, live: true }));
   const reader = prelude.getReader();
   let out = "";
   const decoder = new TextDecoder();
@@ -48,6 +48,14 @@ async function html(q: string, type: "DEALS" | null = null) {
 }
 
 describe("/search shows the price engine's results", () => {
+  it("a request that is not a visitor's own search (live false: crawler, prefetch) never calls the engine", async () => {
+    reply = () => ({ body: { results: [{ name: "Framework Laptop 13", price: 1049, currency: "USD", url: "https://frame.work/products/laptop13", seller: "Framework", image: "https://frame.work/img/laptop13.jpg" }] } });
+    stub.requests.length = 0;
+    const { prelude } = await prerender(await SearchView({ q: "framework laptop", type: null }));
+    await prelude.getReader().read();
+    expect(stub.requests).toHaveLength(0);
+  });
+
   it("renders a Prices group with the product, price, seller link, and no key", async () => {
     reply = () => ({ body: { results: [{ name: "Framework Laptop 13", price: 1049, list_price: 1199, currency: "USD", url: "https://frame.work/products/laptop13", seller: "Framework", availability: "In stock", image: "https://frame.work/img/laptop13.jpg", rating: 4.5, reviews: 1203, category: "Laptops" }] } });
     const text = await html("framework laptop");

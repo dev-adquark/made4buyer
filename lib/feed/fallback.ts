@@ -1,70 +1,13 @@
-import { runCommerceDiscover } from "@/lib/commerce/pipeline";
 import { db } from "@/lib/db";
-import { log } from "@/lib/log";
 import { CATEGORY_BY_SLUG, misfiled } from "@/lib/taxonomy/definitions";
 import { feedRow, type FeedRow } from "./products";
 
 /**
- * Product feed fallback. The price API is the primary source of feed products. After
- * FAILURES_BEFORE_SWITCH daily runs in a row that bring no valid product, the feed switches to
- * Apify mode: the API is no longer called, one Apify commerce run is started (the existing engine,
- * its monthly budget and switches apply unchanged), and the products that engine scrapes (its
- * biweekly runs, untouched) are mirrored into feed_products every day. There is NO automatic way
- * back: Admin → Jobs → "product-feed-use-api" puts the feed back on the API.
+ * Mirrors the Apify commerce engine's products into feed_products (database only; no price API call).
  */
 
-export const FAILURES_BEFORE_SWITCH = 3;
-/** The feed runs weekly: a scheduled run less than this long after the last one is skipped (an Admin "Run now" is never blocked). */
-export const MIN_DAYS_BETWEEN_RUNS = 6;
 /** Apify data is refreshed every two weeks, so its products stay shown for a bit longer than that. */
 export const APIFY_MAX_AGE_DAYS = 16;
-const KEY = "product_feed_health";
-
-export type FeedHealth = { mode: "API" | "APIFY"; lastRunAt: string | null; consecutiveFailures: number; lastError: string | null; lastSuccessAt: string | null; switchedAt: string | null };
-const FRESH_HEALTH: FeedHealth = { mode: "API", lastRunAt: null, consecutiveFailures: 0, lastError: null, lastSuccessAt: null, switchedAt: null };
-
-export async function getFeedHealth(): Promise<FeedHealth> {
-  try {
-    const row = await db.automationSetting.findUnique({ where: { key: KEY } });
-    return row ? { ...FRESH_HEALTH, ...(JSON.parse(row.value) as Partial<FeedHealth>) } : { ...FRESH_HEALTH };
-  } catch {
-    return { ...FRESH_HEALTH };
-  }
-}
-
-async function saveHealth(h: FeedHealth, by: string) {
-  await db.automationSetting.upsert({ where: { key: KEY }, create: { key: KEY, value: JSON.stringify(h), updatedBy: by }, update: { value: JSON.stringify(h), updatedBy: by } });
-}
-
-/** Back on the API (the only way out of Apify mode). */
-export async function switchFeedBackToApi(trigger: string) {
-  await saveHealth({ ...FRESH_HEALTH, lastSuccessAt: (await getFeedHealth()).lastSuccessAt }, trigger);
-  return { status: "OK", mode: "API" as const };
-}
-
-/** Records one API run. Returns true when this failure is the one that switches the feed to Apify mode. */
-export async function recordApiRun(ok: boolean, error: string | null, trigger: string): Promise<{ switched: boolean; failures: number }> {
-  const h = { ...(await getFeedHealth()), lastRunAt: new Date().toISOString() };
-  if (ok) {
-    await saveHealth({ ...h, consecutiveFailures: 0, lastError: null, lastSuccessAt: new Date().toISOString() }, trigger);
-    return { switched: false, failures: 0 };
-  }
-  const failures = h.consecutiveFailures + 1;
-  const switched = failures >= FAILURES_BEFORE_SWITCH;
-  await saveHealth({ ...h, consecutiveFailures: failures, lastError: error?.slice(0, 300) ?? null, ...(switched ? { mode: "APIFY", switchedAt: new Date().toISOString() } : {}) }, trigger);
-  if (switched) log.warn("product feed switched to Apify mode", { failures, error });
-  return { switched, failures };
-}
-
-/** The one Apify run on switching, through the existing commerce engine (its budget and switches apply). Never throws. */
-export async function startApifyFallback(trigger: string): Promise<{ status: string; reason?: string; started?: number }> {
-  try {
-    const r = await runCommerceDiscover(`feed-fallback:${trigger}`);
-    return { status: r.status, reason: r.reason, started: r.started };
-  } catch (error) {
-    return { status: "FAILED", reason: String(error).slice(0, 200) };
-  }
-}
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => Boolean(v) && typeof v === "object" && !Array.isArray(v);

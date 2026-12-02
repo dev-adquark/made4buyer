@@ -1,8 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { startExternalScrape, startMultiBrandRun, startProductRun } from "@/lib/commerce/pipeline";
 import { db } from "@/lib/db";
-import { runProductFeed } from "@/lib/feed/products";
-import { getFeedHealth } from "@/lib/feed/fallback";
 import { runJob } from "@/lib/jobs/registry";
 import { guardedApiCall, withApiInvocation, withBudgetStatus } from "@/lib/ops/api-guard";
 import { paidSpendToday, reserveDailySpend, settleDailySpend } from "@/lib/ops/daily-ledger";
@@ -26,7 +24,6 @@ vi.mock("@/lib/commerce/deal-crawl", async (importOriginal) => ({
 let stub: Awaited<ReturnType<typeof miniStub>>;
 let restore: () => void;
 let seq = 0;
-let feedResults = 0;
 
 /** Requests that cost money at a real provider (robots.txt and Apify status reads are free). */
 const billed = () => stub.requests.filter((r: StubRequest) => r.path !== "/robots.txt" && !r.path.includes("/actor-runs/") && !r.path.includes("/users/me"));
@@ -38,7 +35,6 @@ beforeAll(async () => {
       const id = `run-${++seq}`;
       return { status: 201, body: { data: { id, status: "READY", defaultDatasetId: `ds-${id}` } } };
     }
-    if (r.path.endsWith("/deals")) return { body: { deals: Array.from({ length: feedResults }, (_, i) => ({ productKey: `p${i}` })) } };
     return { body: { results: [] } };
   });
   const b = stub.base;
@@ -48,8 +44,6 @@ beforeAll(async () => {
     PRICE_SEARCH_DAILY_CAP_USD: undefined,
     PRICE_SEARCH_API_URL: `${b}/search`,
     PRICE_SEARCH_CACHE_SECONDS: "0",
-    RIGHTPRICE_API_BASE: `${b}/feed`,
-    RIGHTPRICE_API_KEY: "feed-key",
     APIFY_API_TOKEN: "test-apify-token",
     APIFY_API_BASE_URL: `${b}/v2`,
     ANTHROPIC_API_KEY: "rewrite-key",
@@ -71,7 +65,6 @@ afterAll(async () => {
 beforeEach(async () => {
   await resetDb();
   stub.requests.length = 0;
-  feedResults = 0;
 });
 
 // Wall-clock independent: a Tuesday (no Monday headroom) unless a test says otherwise.
@@ -101,7 +94,7 @@ describe("one daily ledger", () => {
   });
 
   it("settling gives back what was not spent and records a cost above the reservation", async () => {
-    const r = await reserveDailySpend({ usd: 1, api: "rightprice" });
+    const r = await reserveDailySpend({ usd: 1, api: "rewrite" });
     if (!r.ok) throw new Error("refused");
     await settleDailySpend(r, 0.4);
     expect((await paidSpendToday()).spentUsd).toBeCloseTo(0.4);
@@ -124,19 +117,12 @@ describe("one daily ledger", () => {
     expect((await paidSpendToday()).spentUsd).toBeCloseTo(0.25);
   });
 
-  it("the product feed reserves its worst case, asks for no more, and settles to the results returned", async () => {
-    feedResults = 100;
-    await runProductFeed("test");
-    expect(billed()[0].query.get("limit")).toBe("500");
-    expect((await paidSpendToday()).spentUsd).toBeCloseTo(0.35);
-  });
 });
 
 /** Every way the app can spend money: each returns something that mentions the refusal, or a failed status. */
 const PAID_PATHS: Array<[string, () => Promise<unknown>]> = [
   ["live search", () => searchPrices("desk lamp")],
   ["go-live price search probe", () => probePriceSearch()],
-  ["product feed", () => runProductFeed("test")],
   ["commerce brand run", async () => startProductRun(await brand("acme"), ["https://acme.example/products/a"], "admin:owner")],
   ["commerce multi-brand run", async () => startMultiBrandRun([await brand("acme"), await brand("beta")], "admin:owner")],
   ["external scrape run", async () => startExternalScrape([await brand("acme")], "admin:owner")],
@@ -200,13 +186,6 @@ describe("every paid path is refused at the limit and when the ledger is unavail
 });
 
 describe("blocked jobs are recorded", () => {
-  it.each(["cron", "admin:owner"])("product feed (%s): BUDGET_EXHAUSTED, and not counted as a price API failure", async (trigger) => {
-    await fillDay();
-    expect(await runJob("daily-products", trigger)).toMatchObject({ status: "BUDGET_EXHAUSTED" });
-    expect(await db.jobRun.findFirst({ where: { job: "daily-products" } })).toMatchObject({ status: "SKIPPED", outcome: "BUDGET_EXHAUSTED" });
-    expect((await getFeedHealth()).consecutiveFailures).toBe(0);
-  });
-
   it("daily article: BUDGET_EXHAUSTED, with no attempt or quota counted", async () => {
     await fillDay();
     expect(await runJob("daily-article", "admin:owner")).toMatchObject({ status: "BUDGET_EXHAUSTED" });
@@ -226,16 +205,14 @@ describe("blocked jobs are recorded", () => {
   });
 });
 
-describe("Monday headroom for the article and the product feed", () => {
+describe("Monday headroom for the article", () => {
   const other = (usd: number) => reserveDailySpend({ usd, api: "apify", job: "commerce-discover" });
 
-  it("other calls leave $2.25 until 06:00 UTC; each priority job takes its own share", async () => {
+  it("other calls leave $0.50 until 06:00 UTC; the article takes its own share", async () => {
     at(MONDAY_EARLY);
-    expect((await other(2.75)).ok).toBe(true);
+    expect((await other(4.5)).ok).toBe(true);
     expect((await other(0.25)).ok).toBe(false);
     expect((await reserveDailySpend({ usd: 0.5, api: "keyword-to-blog", job: "daily-article" })).ok).toBe(true);
-    expect((await other(0.25)).ok).toBe(false); // the feed's share is still held
-    expect((await reserveDailySpend({ usd: 1.75, api: "rightprice", job: "daily-products" })).ok).toBe(true);
     expect((await paidSpendToday()).spentUsd).toBeCloseTo(5);
   });
 

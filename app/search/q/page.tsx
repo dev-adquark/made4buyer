@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
+import { liveSearchDecision, pageSearchAllowed } from "@/lib/price-search/guard";
 import { rawParam, searchQueryText } from "@/lib/public/listing-routes";
 import { SearchView, searchMetadata, searchType } from "../search-view";
 
@@ -9,5 +11,12 @@ export const metadata: Metadata = searchMetadata;
 
 export default async function SearchResultsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
-  return <SearchView q={searchQueryText(sp)} type={searchType(rawParam(sp, "type"))} />;
+  const q = searchQueryText(sp);
+  // The paid live search runs only for a visitor's own search: not for crawlers, prefetches or scripts, and within the per-IP limit.
+  let live = false;
+  if (q.length >= 2) {
+    const h = await headers();
+    live = liveSearchDecision(h).live && pageSearchAllowed(h);
+  }
+  return <SearchView q={q} type={searchType(rawParam(sp, "type"))} live={live} />;
 }
