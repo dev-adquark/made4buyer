@@ -12,6 +12,7 @@ import { entityKey } from "@/lib/entities/resolve";
 import { CATEGORIES } from "@/lib/taxonomy/definitions";
 import { countSummary, publishedCounts } from "./counts";
 import { asShown, kindsWhere } from "./content-kind";
+import { showsComparisonImages } from "@/lib/images/comparison-images";
 import { comparisonCredit, comparisonImages, type ComparisonTile } from "./comparison-images";
 import { publishedFreshOffers, reviewedPriceStats } from "./offers";
 import { comparableSet, compareSelect, toCompareCandidate } from "./compare";
@@ -82,7 +83,7 @@ type ComparisonSets = ReadonlyMap<string, ComparisonTile[]>;
 
 /** A comparison's official tool images; null for anything else, and for a comparison with none (it keeps its stored image). */
 function comparisonCardImage(r: CardImageRow & { slug?: string }, sets: ComparisonSets): CardImage | null {
-  const tiles = r.kind === "COMPARISON" && r.slug && !isSingleProduct(r) ? sets.get(r.slug) : undefined;
+  const tiles = showsComparisonImages(r.kind) && r.slug && !isSingleProduct(r) ? sets.get(r.slug) : undefined;
   const first = tiles?.find((t) => t.url);
   return tiles && first ? { url: first.url!, isFallback: false, representative: false, illustrative: false, credit: comparisonCredit(tiles), creditUrl: null, alt: first.name, alternates: [], tiles } : null;
 }
@@ -110,7 +111,7 @@ export function cardImage(r: CardImageRow & { slug?: string }, comparisons?: Com
  * licensed Pexels photo when it is on topic ("Representative photo", credited), else the placeholder.
  */
 export async function resolveCardImage(r: CardImageRow & { slug?: string }): Promise<CardImage> {
-  const img = cardImage(r, r.kind === "COMPARISON" ? await comparisonImages() : undefined);
+  const img = cardImage(r, showsComparisonImages(r.kind) ? await comparisonImages() : undefined);
   if (isSingleProduct(r) || img.tiles) return img;
   const photo = await categoryFallbackPhoto(r.categorySlug).catch(() => null);
   if (!photo || !categoryPhotoFits(photo.alt, imageContext(r))) return img;

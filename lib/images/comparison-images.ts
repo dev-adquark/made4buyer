@@ -35,6 +35,7 @@ export const COMPARISON_MAKER_HOSTS: Readonly<Record<string, readonly string[]>>
   "launchdarkly.com": [],
   "mend.io": ["avatars.githubusercontent.com"],
   "neon.com": [],
+  "panasonic.com": ["shop.panasonic.com"],
   "posthog.com": [],
   "snyk.io": ["res.cloudinary.com"],
   "socket.dev": ["avatars.githubusercontent.com"],
@@ -48,6 +49,9 @@ export const COMPARISON_MAKER_HOSTS: Readonly<Record<string, readonly string[]>>
 
 /** Exact pages off a maker's own domain that are that maker's: the Renovate and Socket GitHub organisation pages. */
 const MAKER_PAGE_EXCEPTIONS: Readonly<Record<string, readonly string[]>> = { "mend.io": ["https://github.com/renovatebot"], "socket.dev": ["https://github.com/SocketDev"] };
+
+/** Kinds that may show rows of the file: comparisons, and a listed roundup article (only the slugs in the file are affected). */
+export const showsComparisonImages = (kind: string | null | undefined) => kind === "COMPARISON" || kind === "BUYING_GUIDE" || kind === "AI_GUIDE";
 
 const listed = (domain: string) => Object.prototype.hasOwnProperty.call(COMPARISON_MAKER_HOSTS, domain);
 const onDomainHost = (host: string, domain: string) => host === domain || host.endsWith(`.${domain}`);

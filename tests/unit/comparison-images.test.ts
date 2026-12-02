@@ -28,9 +28,9 @@ vi.mock("@/lib/net/safe-fetch", () => ({
 }));
 
 import ComparisonGrid from "@/components/comparison-grid";
-import { comparisonImageAllowed, makerPageAllowed, parseComparisonImages, stateKey, type ComparisonImageRow } from "@/lib/images/comparison-images";
+import { comparisonImageAllowed, showsComparisonImages, makerPageAllowed, parseComparisonImages, stateKey, type ComparisonImageRow } from "@/lib/images/comparison-images";
 import { runComparisonImageCheck } from "@/lib/images/comparison-image-check";
-import { comparisonImageRows, comparisonTileSets, creditBrand } from "@/lib/public/comparison-images";
+import { comparisonCredit, comparisonImageRows, comparisonTileSets, creditBrand } from "@/lib/public/comparison-images";
 import { CRON_GROUPS } from "@/lib/jobs/cron-groups";
 
 const FILE = `slug,order,tool,domain,source_page,image
@@ -85,6 +85,33 @@ describe("comparison image file", () => {
   it("credits a repository file to its project and keeps the tool's own name", () => {
     expect(creditBrand({ tool: "tmux", domain: "github.com", image: "https://raw.githubusercontent.com/tmux/tmux/master/logo/tmux-logo-large.png" })).toBe("tmux");
     expect(creditBrand({ tool: "Windsurf", domain: "devin.ai", image: "https://devin.ai/a.png" })).toBe("Windsurf");
+  });
+
+  it("shows Panasonic's official image for the shaver roundup only, credited to Panasonic", () => {
+    const slug = "6-best-panasonic-electric-shavers-for-every-budget";
+    const rows = parseComparisonImages(readFileSync("data/commerce/comparison-images.csv", "utf8")).rows;
+    const mine = rows.filter((r) => r.slug === slug);
+    expect(mine).toHaveLength(1);
+    expect(mine[0].image).toBe("https://shop.panasonic.com/cdn/shop/products/23-0091_MC_shopPana_maincarousel_2048x2048_ES-LV67-K.jpg");
+    const sets = comparisonTileSets(rows, new Map());
+    const tiles = sets.get(slug)!;
+    expect(tiles).toHaveLength(1);
+    expect(comparisonCredit(tiles)).toBe("Image: Panasonic");
+    const html = renderToStaticMarkup(createElement(ComparisonGrid, { variant: "hero", tiles }));
+    expect(html).toContain("Image: Panasonic");
+    expect(html).not.toMatch(/pexels|Representative photo/i);
+    // Another roundup is not in the file: it keeps its stored (stock) image.
+    expect(sets.has("5-best-electric-shavers")).toBe(false);
+    expect(rows.filter((r) => r.slug !== slug).every((r) => !r.image || !r.image.includes("panasonic"))).toBe(true);
+    // Roundups and guides may use the file; reviews may not.
+    expect([showsComparisonImages("BUYING_GUIDE"), showsComparisonImages("COMPARISON"), showsComparisonImages("REVIEW")]).toEqual([true, true, false]);
+  });
+
+  it("allows Panasonic's store host for Panasonic alone, and no other Panasonic host", () => {
+    expect(comparisonImageAllowed("https://shop.panasonic.com/cdn/shop/products/a.jpg", "panasonic.com")).toBe(true);
+    expect(comparisonImageAllowed("https://shop.panasonic.com/cdn/shop/products/a.jpg", "supabase.com")).toBe(false);
+    expect(comparisonImageAllowed("https://panasonic.com.evil.example/a.jpg", "panasonic.com")).toBe(false);
+    expect(makerPageAllowed("https://shop.panasonic.com/products/arc5-advanced-5-blade-mens-electric-shaver", "panasonic.com")).toBe(true);
   });
 
   it("the repository's file passes every rule", () => {

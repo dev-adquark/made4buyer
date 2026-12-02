@@ -21,6 +21,7 @@ import { displayDate, displayNumber, displayText, displayUrl, NO_VERIFIED_PRICE 
 import { freshOffersForReview, offerIsFresh, type PublicOffer } from "@/lib/public/offers";
 import { brandPageEligible, latestByKind, relatedReviews } from "@/lib/public/queries";
 import { comparisonFor } from "@/lib/public/compare-data";
+import { showsComparisonImages } from "@/lib/images/comparison-images";
 import ComparisonGrid from "@/components/comparison-grid";
 import { comparisonImages } from "@/lib/public/comparison-images";
 import { availabilityLabel, checkedAtUtc, dateline, money, shortDate } from "@/lib/util/format";
@@ -44,7 +45,7 @@ const loadPage = cache(async (slug: string) => {
   // A model stored while a round-up still counted as a review is read as the article it is.
   const model: PageRenderModel = shownKind({ kind: built.kind, canonicalTitle: built.title }) === built.kind ? built : { ...built, kind: "BUYING_GUIDE", rating: null, retailerLinks: [] };
   // A comparison with official tool images shows those, side by side, instead of its stored image.
-  const compared = model.kind === "COMPARISON" && !model.products?.some((p) => p.role === "PRIMARY") ? ((await comparisonImages()).get(review.slug) ?? null) : null;
+  const compared = showsComparisonImages(model.kind) && !model.products?.some((p) => p.role === "PRIMARY") ? ((await comparisonImages()).get(review.slug) ?? null) : null;
   return { review, model, compared };
 });
 
