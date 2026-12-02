@@ -8,6 +8,7 @@
  *   `/wikipedia/<project>/thumb/<a>/<ab>/<File>/<width>px-<File>`. Wikimedia only renders its
  *   standard thumbnail steps (other widths answer HTTP 400) and happily upscales small files, so
  *   candidates are limited to the standard steps and capped at a known source width.
+ * - imgix (<brand>.imgix.net): `w` + `auto=format`, only for URLs without sizing parameters of their own.
  * - Anything else (local SVG placeholders, merchant images, unknown hosts) passes through untouched.
  */
 
@@ -100,8 +101,31 @@ export function shopifyImageUrl(src: string, width: number): string {
   u.searchParams.set("width", String(width));
   return u.toString();
 }
-function shopifyCandidates(src: string): { candidates: Candidate[] } {
-  return { candidates: SHOPIFY_WIDTHS.map((w) => ({ url: shopifyImageUrl(src, w), width: w })) };
+function shopifyCandidates(src: string): { candidates: Candidate[]; single: boolean } {
+  return { single: true, candidates: SHOPIFY_WIDTHS.map((w) => ({ url: shopifyImageUrl(src, w), width: w })) };
+}
+
+// ---------------------------------------------------------------- imgix
+
+/**
+ * A brand's own imgix source (https://<name>.imgix.net/…) with no sizing parameters of its own:
+ * imgix serves the same image at the requested `w` (aspect ratio kept) and, with `auto=format`,
+ * as AVIF/WebP from the browser's Accept header. Measured: a bare 2.9 MB gallery JPEG became 15 KB
+ * at w=640. URLs that already carry a crop or size are left alone.
+ */
+const IMGIX_WIDTHS = [240, 360, 480, 600, 800, 1200];
+const IMGIX_OWN_PARAMS = ["w", "h", "ar", "crop", "rect", "fit", "dpr", "auto", "fm", "q"];
+function isImgix(u: URL): boolean {
+  return u.protocol === "https:" && u.hostname.endsWith(".imgix.net") && !IMGIX_OWN_PARAMS.some((k) => u.searchParams.has(k));
+}
+export function imgixImageUrl(src: string, width: number): string {
+  const u = new URL(src);
+  u.searchParams.set("w", String(width));
+  u.searchParams.set("auto", "format");
+  return u.toString();
+}
+function imgixCandidates(src: string): { candidates: Candidate[]; single: boolean } {
+  return { single: true, candidates: IMGIX_WIDTHS.map((w) => ({ url: imgixImageUrl(src, w), width: w })) };
 }
 
 // ---------------------------------------------------------------- Wikimedia
@@ -169,10 +193,11 @@ function commonsCandidates(src: string, opts: ResponsiveOptions): { candidates: 
 export function responsiveImage(src: string, opts: ResponsiveOptions = {}): ResponsiveImage {
   const u = parse(src);
   if (!u) return { src };
-  let built: { candidates: Candidate[]; aspect?: number; tiff?: boolean } | null = null;
+  let built: { candidates: Candidate[]; aspect?: number; tiff?: boolean; single?: boolean } | null = null;
   if (isPexels(u)) built = pexelsCandidates(u, src, opts);
   else if (COMMONS_HOSTS.has(u.hostname)) built = commonsCandidates(src, opts);
   else if (isShopifyCdn(u)) built = shopifyCandidates(src);
+  else if (isImgix(u)) built = imgixCandidates(src);
   if (!built || !built.candidates.length) return { src };
 
   const box = positive(opts.boxAspect);
@@ -183,7 +208,9 @@ export function responsiveImage(src: string, opts: ResponsiveOptions = {}): Resp
   const kept = firstEnough === -1 ? built.candidates : built.candidates.slice(0, firstEnough + 1);
   // A TIFF can't be shown by most browsers, so its fallback src is the largest JPEG thumbnail.
   const fallbackSrc = built.tiff ? kept.at(-1)!.url : src;
-  if (kept.length < 2) return { src: fallbackSrc };
+  // A small slot (a thumbnail) keeps one candidate: for the CDNs that resize by parameter, that sized copy is the src
+  // (measured: an 84 px deal thumbnail was loading the 760 KB original).
+  if (kept.length < 2) return { src: built.single ? kept[0].url : fallbackSrc };
   const seen = new Set<number>();
   const srcSet = kept
     .map((c) => ({ url: c.url, w: Math.max(1, Math.round(c.width / cover)) }))

@@ -121,3 +121,26 @@ describe("Shopify CDN images (brand stores)", () => {
     expect(responsiveImage("https://www.example-brand.com/images/a.jpg").srcSet).toBeUndefined();
   });
 });
+
+describe("imgix images (brand sources)", () => {
+  it("builds a w + auto=format srcset for a bare imgix URL", async () => {
+    const { responsiveImage } = await import("@/lib/util/image-url");
+    const r = responsiveImage("https://bellroy-product-images.imgix.net/gallery/USD/EOAA-INK-238/0", { maxWidth: 640 });
+    expect(r.srcSet).toContain("w=240&auto=format 240w");
+    expect(r.srcSet).toMatch(/w=800&auto=format 800w$/);
+    expect(r.srcSet).not.toContain("w=1200");
+    expect(r.src).toBe("https://bellroy-product-images.imgix.net/gallery/USD/EOAA-INK-238/0");
+  });
+  it("leaves an imgix URL that already carries its own size or crop alone", async () => {
+    const { responsiveImage } = await import("@/lib/util/image-url");
+    for (const src of ["https://x.imgix.net/a.jpg?w=300", "https://x.imgix.net/a.jpg?fit=crop&h=200", "https://x.imgix.net/a.jpg?auto=compress"]) expect(responsiveImage(src, { maxWidth: 640 })).toEqual({ src });
+  });
+});
+
+describe("small slots on parameter-resized CDNs", () => {
+  it("uses the sized copy as src when only one candidate is needed", async () => {
+    const { responsiveImage } = await import("@/lib/util/image-url");
+    expect(responsiveImage("https://cdn.shopify.com/s/files/1/0001/products/a.png?v=1", { maxWidth: 168 })).toEqual({ src: "https://cdn.shopify.com/s/files/1/0001/products/a.png?v=1&width=240" });
+    expect(responsiveImage("https://x.imgix.net/a/0", { maxWidth: 100 })).toEqual({ src: "https://x.imgix.net/a/0?w=240&auto=format" });
+  });
+});

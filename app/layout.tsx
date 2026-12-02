@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from "next";
 import { Anybody, IBM_Plex_Mono, Newsreader, Schibsted_Grotesk } from "next/font/google";
 import ExternalAnalytics from "@/components/external-analytics";
 import GoogleAnalytics from "@/components/google-analytics";
+import FormPending from "@/components/form-pending";
 import NavProgress from "@/components/nav-progress";
 import PageViewTracker from "@/components/page-view-tracker";
 import RevealProvider from "@/components/reveal-provider";
@@ -85,6 +86,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           </a>
           <SiteHeader categories={categories} />
           <NavProgress />
+          <FormPending />
           <PageViewTracker />
           <RevealProvider />
           <ExternalAnalytics />

@@ -103,11 +103,18 @@ test("a three-product board scrolls inside itself on a phone, never the page", a
   await noOverflow(page);
 });
 
-test("the top progress bar starts on click and finishes when the page arrives", async ({ page }) => {
+test("the top progress bar appears only when the page is slow, and finishes when it arrives", async ({ page }) => {
   await page.goto("/compare");
   const bar = page.locator(".nav-progress");
   await expect(bar).toHaveAttribute("data-state", "idle");
+  // A slow page: the bar shows after its short delay, announces itself politely, then finishes.
+  await page.route(/\/about/, async (route) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    await route.continue();
+  });
   await page.getByRole("link", { name: "About" }).first().click();
+  await expect(bar).toHaveAttribute("data-state", "run");
+  await expect(page.getByRole("status").filter({ hasText: "Loading page" })).toHaveCount(1);
   await page.waitForURL(/\/about/);
   await expect(bar).toHaveAttribute("data-state", "idle"); // done, then idle
 });

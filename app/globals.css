@@ -1122,3 +1122,19 @@ img[src*="placeholders"] { object-fit: contain !important; transform: none !impo
   .cmp-grid.hero[data-count="3"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cmp-grid.hero[data-count="3"] > :last-child { grid-column: 1 / -1; }
 }
+
+/* Loading states (components/skeletons.tsx, the route loading.tsx files): fixed-size blocks, so the page that replaces them does not move. */
+.sk-page { min-height: 80vh; padding: clamp(28px, 4vw, 56px) 0 64px; }
+.sk-line { height: 14px; margin-bottom: 12px; }
+.sk-line.w20 { width: 20%; max-width: 160px; margin-bottom: 18px; }
+.sk-line.w40 { width: 40%; }
+.sk-line.w60 { width: 60%; }
+.sk-line.w80 { width: 80%; }
+.sk-title { height: clamp(48px, 8vw, 110px); width: min(100%, 720px); margin-bottom: 24px; }
+.sk-search { height: 54px; width: min(100%, 620px); margin-bottom: 28px; }
+.sk-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 20px; }
+.sk-card { height: 340px; }
+.sk-img { height: 190px; margin-bottom: 16px; }
+.sk-table { display: grid; gap: 10px; }
+.sk-row { height: 56px; }
+@media (prefers-reduced-motion: reduce) { .skeleton::after { animation: none; display: none; } }
