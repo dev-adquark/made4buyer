@@ -16,6 +16,8 @@ import { brandKey, registrableDomain } from "@/lib/products/page-extract";
 import { dropSpecFacts, saveSpecFacts } from "@/lib/products/spec-store";
 import { specsFromPage, type SpecResult } from "@/lib/products/specs";
 import { sha256, stableStringify } from "@/lib/util/text";
+import { AUTO_REASON, dropAutoRow, listAutoRows, recordAutoOutcome } from "./auto-rows";
+import { asFreeBrand, listFreeBrands } from "./brand-domain";
 import { reviewedPriceBrands } from "./brands";
 import { embeddedVariants } from "./embedded";
 import { judgePage, type Judgement } from "./judge";
@@ -54,12 +56,12 @@ const REPORT_LIMIT = 100;
 /** Some official store pages are large (Google Store: about 4 MB). */
 const PAGE_MAX_BYTES = 6_000_000;
 
-type Target = { identity: ReviewedCandidate; url: string; variant: string | null; photoOnly?: boolean; image?: string | null; ownerPhoto?: boolean; pageName?: string | null; officialImage?: boolean; confirmed: boolean; brand: CommerceBrand; lastChecked: number };
+export type Target = { identity: ReviewedCandidate; url: string; variant: string | null; /** An automatically found page (./auto-discovery.ts): the strict, unconfirmed judgement only. */ auto?: boolean; photoOnly?: boolean; image?: string | null; ownerPhoto?: boolean; pageName?: string | null; officialImage?: boolean; confirmed: boolean; brand: CommerceBrand; lastChecked: number };
 export type CheckRow = { product: string; url: string; source: "mapped" | "linked"; status: "PRICE" | "NO_PRICE" | "REJECTED" | "FETCH_FAILED" | "NOT_REACHED" | "ERROR"; reason: string | null; price?: number; currency?: string; image?: string | null; specs?: Record<string, string>; specConflicts?: string[]; };
 export type PriceChange = { productEntityId: string; image: string | null; /** The image of an official-image row. */ officialImage?: boolean };
 export type CheckOptions = { dryRun?: boolean; now?: Date; budgetMs?: number; publish?: (changes: PriceChange[]) => Promise<void> };
 
-async function targets(): Promise<{ list: Target[]; skipped: CheckRow[]; reviewed: number }> {
+async function targets(dryRun?: boolean): Promise<{ list: Target[]; skipped: CheckRow[]; reviewed: number }> {
   const identities = await reviewedProducts();
   const byId = new Map(identities.map((i) => [i.id, i]));
   const brands = await reviewedPriceBrands();
@@ -76,6 +78,20 @@ async function targets(): Promise<{ list: Target[]; skipped: CheckRow[]; reviewe
     const valid = brand ? checkOfficialUrl(m.url, m.variant, pageDomains(brand.officialDomain, m.officialImage), { allowHome: m.officialImage }) : null;
     if (!brand || !valid?.ok) skipped.push({ product: identity.name, url: m.url, source: "mapped", status: "REJECTED", reason: valid && !valid.ok ? valid.error : `not on an enabled official domain of brand "${identity.brand}"` });
     else list.push({ identity, url: valid.url, variant: m.variant, photoOnly: m.photoOnly, image: m.image, ownerPhoto: m.ownerPhoto, pageName: m.pageName, officialImage: m.officialImage, confirmed: true, brand, lastChecked: 0 });
+  }
+  // Automatically found pages: never over a hand-written row, re-checked against the registry each run.
+  const freeBrands = (await listFreeBrands()).map(asFreeBrand);
+  for (const a of await listAutoRows()) {
+    const identity = byId.get(a.productEntityId);
+    if (!identity || mapped.has(identity.id)) continue;
+    mapped.add(identity.id);
+    // A registry brand, else a free-only verified domain (never a CommerceBrand row).
+    const brand = brandFor(identity, a.url) ?? freeBrands.find((b) => brandKey(b.name) === brandKey(identity.brand) && onDomain(a.url, b.officialDomain));
+    const valid = brand ? checkOfficialUrl(a.url, null, [brand.officialDomain]) : null;
+    if (!brand || !valid?.ok) {
+      if (!dryRun) await dropAutoRow(identity.id, a.url);
+      skipped.push({ product: identity.name, url: a.url, source: "linked", status: "REJECTED", reason: `${valid && !valid.ok ? valid.error : `not on an enabled official domain of brand "${identity.brand}"`}${dryRun ? "" : " [auto page dropped]"}` });
+    } else list.push({ identity, url: valid.url, variant: null, confirmed: false, auto: true, brand, lastChecked: 0 });
   }
   const linked = await db.commerceProduct.findMany({
     where: { identityStatus: "MATCHED", productEntityId: { in: identities.filter((i) => !mapped.has(i.id)).map((i) => i.id) } },
@@ -162,7 +178,7 @@ function variantTitle(page: Record<string, unknown>, variant: string | null): st
   return typeof v?.title === "string" ? v.title : null;
 }
 
-function readTarget(t: Target, now: Date): Promise<Read> {
+export function readTarget(t: Target, now: Date): Promise<Read> {
   const maker = registrableDomain(t.brand.officialDomain.toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, ""));
   if (t.officialImage) return freeFetchOnly((u) => officialModeImage(u.toString(), t.brand.officialDomain), () => officialImageRead(t));
   const permitted = (u: URL) => onDomain(u.toString(), t.brand.officialDomain) || onOfficialImageCdn(u.toString()) || onMakerImageCdn(u.toString(), maker);
@@ -202,7 +218,7 @@ async function store(t: Target, read: Read & { judgement: Judgement & { ok: true
       existing = null;
     }
   }
-  const run = await db.commerceRun.create({ data: { purpose: RUN_PURPOSE, brandId: t.brand.id, actorId: REVIEWED_PRICE_ACTOR, trigger, status: "COLLECTED", startUrls: 1, pagesProcessed: 1, extracted: 1, accepted: 1, rejected: 0, startedAt: now, collectedAt: now, finishedAt: now } });
+  const run = await db.commerceRun.create({ data: { purpose: RUN_PURPOSE, brandId: t.brand.id || null, actorId: REVIEWED_PRICE_ACTOR, trigger, status: "COLLECTED", startUrls: 1, pagesProcessed: 1, extracted: 1, accepted: 1, rejected: 0, startedAt: now, collectedAt: now, finishedAt: now } });
   const raw = await db.commerceRawRecord.create({ data: { runId: run.id, url, purpose: RUN_PURPOSE, payload: read.page as Prisma.InputJsonValue, contentHash: sha256(stableStringify(read.page)), fetchedAt: now } });
   const prev = (existing?.data ?? {}) as Record<string, unknown>;
   const kept = storedDealImages(prev).filter((x) => x.src !== image?.src);
@@ -214,8 +230,8 @@ async function store(t: Target, read: Read & { judgement: Judgement & { ok: true
   const fromPage = keep ? {} : { product: p, offers: j.record.offers, pageUrl: j.record.pageUrl, extractionMethod: `${REVIEWED_PRICE_ACTOR}:${j.record.extractionMethod}`, identityBasis: basis };
   const data = { ...prev, ...fromPage, productImages: image ? [image, ...kept] : kept, productImagesV: PRODUCT_IMAGES_VERSION } as unknown as Prisma.InputJsonValue;
   const matched = t.pageName && !read.unread ? `owner-confirmed page name "${t.pageName}" for "${t.identity.name}"` : `exact ${j.basis} match with "${t.identity.name}"`;
-  const reason = read.unread ? `${CONFIRMED_REASON}: ${t.officialImage ? "the page is not read" : "the page refused the read"}; ${unreadBasis} for "${t.identity.name}"` : `${t.confirmed ? CONFIRMED_REASON : "linked official page (reviewed-price-check)"}: ${matched}`;
-  const cols = { brandId: t.brand.id, productEntityId: t.identity.id, identityStatus: "MATCHED", identityReason: reason, name: keep ? existing!.name : p.name!, model: p.model ?? existing?.model ?? null, mpn: p.mpn ?? existing?.mpn ?? null, sku: p.sku ?? existing?.sku ?? null, gtin: p.gtin ?? existing?.gtin ?? null, data, lastRawId: raw.id, observedAt: now };
+  const reason = read.unread ? `${CONFIRMED_REASON}: ${t.officialImage ? "the page is not read" : "the page refused the read"}; ${unreadBasis} for "${t.identity.name}"` : `${t.confirmed ? CONFIRMED_REASON : t.auto ? AUTO_REASON : "linked official page (reviewed-price-check)"}: ${matched}`;
+  const cols = { brandId: t.brand.id || null, productEntityId: t.identity.id, identityStatus: "MATCHED", identityReason: reason, name: keep ? existing!.name : p.name!, model: p.model ?? existing?.model ?? null, mpn: p.mpn ?? existing?.mpn ?? null, sku: p.sku ?? existing?.sku ?? null, gtin: p.gtin ?? existing?.gtin ?? null, data, lastRawId: raw.id, observedAt: now };
   const product = existing ? await db.commerceProduct.update({ where: { id: existing.id }, data: cols }) : await db.commerceProduct.create({ data: { canonicalUrl: storedUrl, ...cols } });
   if (existing?.productEntityId !== t.identity.id || existing.identityStatus !== "MATCHED") {
     await db.commerceMatchLog.create({ data: { commerceProductId: product.id, productEntityId: t.identity.id, result: "MATCHED", basis, reason } });
@@ -243,7 +259,7 @@ export async function runReviewedPriceCheck(trigger: string, opts: CheckOptions 
   const now = opts.now ?? new Date();
   const budget = opts.budgetMs ?? (trigger === "cron" ? CRON_BUDGET_MS : MANUAL_BUDGET_MS);
   const deadline = Date.now() + budget;
-  const { list, skipped, reviewed } = await targets();
+  const { list, skipped, reviewed } = await targets(opts.dryRun);
   const rows: CheckRow[] = [...skipped];
   const changes: PriceChange[] = [];
 
@@ -281,6 +297,11 @@ export async function runReviewedPriceCheck(trigger: string, opts: CheckOptions 
       log.warn("reviewed price check failed", { stage: "COMMERCE", url: t.url, error: String(error).slice(0, 200) });
     } finally {
       clearTimeout(timer);
+      // An automatically found page that no longer passes is dropped and logged, never kept silently.
+      if (t.auto && turnTaken && !opts.dryRun) {
+        const note = await recordAutoOutcome(t.identity.id, row, now).catch((error: unknown) => (log.warn("auto row outcome failed", { stage: "COMMERCE", error: String(error).slice(0, 200) }), null));
+        if (note) row.reason = `${row.reason ?? ""} [${note}]`.slice(0, 500);
+      }
       if (turnTaken && !opts.dryRun) await markChecked(t.identity.id, now);
     }
   };

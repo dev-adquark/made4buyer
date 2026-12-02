@@ -255,15 +255,16 @@ describe("server-side weekly gate", () => {
 });
 
 describe("scheduled reclassify", () => {
-  it("is off until the owner switches it on; a manual run still works", async () => {
+  it("is on by default; an explicit off pauses it and a manual run still works", async () => {
     const spy = vi.spyOn(JOBS["reclassify-content"], "run");
+    expect(await (await call("reclassify-content", `Bearer ${SECRET}`)).json()).toMatchObject({ ran: true });
+    expect(spy).toHaveBeenCalledTimes(1);
+    await db.automationSetting.create({ data: { key: "scheduled_reclassify", value: "off" } });
+    await weekPasses();
     expect(await (await call("reclassify-content", `Bearer ${SECRET}`)).json()).toMatchObject({ ran: false, results: { "reclassify-content": { status: "PAUSED", reason: expect.stringContaining("Scheduled reclassification") } } });
     expect(await runJob("reclassify-content", "cli")).toMatchObject({ status: "PAUSED" });
-    expect(spy).not.toHaveBeenCalled();
+    expect(spy).toHaveBeenCalledTimes(1);
     expect(await runJob("reclassify-content", "admin:t")).toMatchObject({ status: "OK" });
-    await db.automationSetting.create({ data: { key: "scheduled_reclassify", value: "on" } });
-    await weekPasses();
-    expect(await (await call("reclassify-content", `Bearer ${SECRET}`)).json()).toMatchObject({ ran: true });
     expect(spy).toHaveBeenCalledTimes(2);
   });
 });

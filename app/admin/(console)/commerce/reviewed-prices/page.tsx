@@ -1,6 +1,7 @@
 import { ActionForm, Badge, Stat, when } from "@/components/admin-ui";
 import Flash from "@/components/flash";
 import { param, requireAdminPage, type SearchParams } from "@/lib/admin/guard";
+import { listAutoRows } from "@/lib/commerce/reviewed-price/auto-rows";
 import { listMappings } from "@/lib/commerce/reviewed-price/mapping";
 import { db } from "@/lib/db";
 import { freshOffersForReviews, priceMaxAgeMs } from "@/lib/public/offers";
@@ -15,6 +16,7 @@ const PAGE = "/admin/commerce/reviewed-prices";
 export default async function ReviewedPricesPage({ searchParams }: { searchParams: SearchParams }) {
   await requireAdminPage();
   const sp = await searchParams;
+  const autoRows = await listAutoRows();
   const [links, mappings] = await Promise.all([
     db.contentEntity.findMany({ where: { role: "PRIMARY", review: { status: "PUBLISHED", kind: "REVIEW" } }, select: { productEntityId: true, review: { select: { id: true, slug: true, productName: true } }, entity: { select: { name: true, brand: true } } }, orderBy: [{ entity: { brand: "asc" } }, { entity: { name: "asc" } }] }),
     listMappings(),
@@ -38,7 +40,11 @@ export default async function ReviewedPricesPage({ searchParams }: { searchParam
         <Stat label="Reviewed products" value={products.length} />
         <Stat label="With a current price" value={priced.size} />
         <Stat label="Confirmed URLs" value={mappings.length} />
+        <Stat label="Found automatically" value={autoRows.length} />
       </div>
+      <p className="small">
+        Pages found automatically ({autoRows.length}) need no action: the weekly check searches each review without a page, keeps only a page that passes the same strict checks, and drops it when it stops passing. Your rows always win.
+      </p>
       <p className="small">
         Run the check from Admin → Jobs: <code>reviewed-price-check-dry</code> reports only; <code>reviewed-price-check</code> saves.
       </p>

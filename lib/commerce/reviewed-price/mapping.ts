@@ -7,6 +7,7 @@ import { officialImageUrl } from "@/lib/images/deal-image";
 import { OFFICIAL_REGIONAL_DOMAINS, onOfficialImageDomain, ownerImageAllowed } from "@/lib/images/remote-patterns";
 import { brandKey, registrableDomain } from "@/lib/products/page-extract";
 import { audit, type AuditContext } from "@/lib/security/audit";
+import { dropAutoRow, listAutoRows } from "./auto-rows";
 import { reviewedPriceBrands } from "./brands";
 import { looksLikeGraphic } from "./names";
 
@@ -189,7 +190,14 @@ export async function addMapping(ref: string, url: string, variant: string | nul
 
 export async function removeMapping(productEntityId: string, ctx: AuditContext): Promise<boolean> {
   const old = (await listMappings()).find((m) => m.productEntityId === productEntityId);
-  if (!old) return false;
+  if (!old) {
+    // An automatically found page: the admin's removal is final (discovery leaves a removed URL alone).
+    const auto = (await listAutoRows()).find((r) => r.productEntityId === productEntityId);
+    if (!auto) return false;
+    await dropAutoRow(productEntityId, auto.url);
+    await audit(ctx, { action: "reviewed_price.url_removed", entityType: "product_entity", entityId: productEntityId, before: { url: auto.url, variant: null }, metadata: { auto: true } });
+    return true;
+  }
   await db.automationSetting.delete({ where: { key: PREFIX + productEntityId } });
   await unlink(productEntityId, old.url);
   await audit(ctx, { action: "reviewed_price.url_removed", entityType: "product_entity", entityId: productEntityId, before: { url: old.url, variant: old.variant } });

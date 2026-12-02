@@ -18,6 +18,12 @@ export type JudgeTarget = {
   variant: string | null;
   /** An admin confirmed this URL for this product: only then may an exact brand + name count. */
   confirmed: boolean;
+  /**
+   * An automatically discovered page (./auto-discovery.ts): judged like a normal unconfirmed page (an
+   * identifier match is enough), or on the exact brand + exact name, never by any owner-only relaxation;
+   * the page must state the brand itself.
+   */
+  auto?: boolean;
   /** The admin wants the maker's photo only: no price is ever taken from this page. */
   photoOnly?: boolean;
   /**
@@ -185,6 +191,7 @@ function judgeProduct(page: Record<string, unknown>, t: JudgeTarget, now: Date):
   // Identity.
   const pageName = t.confirmed && t.pageName ? stated(t.pageName) : null;
   if (pageName && !p.brand) return reject("WRONG_BRAND", "the page states no brand: an owner-confirmed page name needs the page to state both");
+  if (t.auto && !p.brand) return reject("WRONG_BRAND", "the page states no brand: an automatically found page needs the page to state it");
   if (p.brand && !sameBrand(p.brand, t)) return reject("WRONG_BRAND", `the page states brand "${p.brand}", the review is "${t.identity.brand}"`);
   const fields = (["gtin", "mpn", "model"] as const).map((field) => {
     const key = field === "gtin" ? gtinKey : codeKey;
@@ -207,7 +214,7 @@ function judgeProduct(page: Record<string, unknown>, t: JudgeTarget, now: Date):
     basis ??= "brand+name";
   }
   if (!basis) {
-    if (!t.confirmed) return reject("NOT_CONFIRMED", "no shared identifier: an admin must confirm this URL for the product");
+    if (!t.confirmed && !t.auto) return reject("NOT_CONFIRMED", "no shared identifier: an admin must confirm this URL for the product");
     if (sizeProblem) return reject("SIZE_UNPROVEN", `the page name lacks the size and ${sizeProblem}`);
     // A code in brackets in the review's name is proven by the confirmed SKU being exactly that code.
     const reviewName = sku ? t.identity.name.replace(/\(([^)]*)\)/g, (all, inner) => (text(inner) === sku ? " " : all)) : t.identity.name;

@@ -3,7 +3,8 @@ import path from "node:path";
 import { cache } from "react";
 import brandsSeed from "@/data/commerce/brands.seed.json";
 import { db } from "@/lib/db";
-import { COMPARISON_IMAGES_FILE, parseComparisonImages, stateFor, stateKey, STATE_PREFIX, type ComparisonImageRow } from "@/lib/images/comparison-images";
+import { autoRows, AUTO_PREFIX, mergeComparisonRows, verifiedMakers } from "@/lib/images/comparison-auto";
+import { COMPARISON_IMAGES_FILE, parseComparisonImages, stateFor, stateKey, STATE_PREFIX, type ComparisonImageRow, type VerifiedMakers } from "@/lib/images/comparison-images";
 import { log } from "@/lib/log";
 import { browserSafeUrl } from "@/lib/pipeline/images";
 import { registrableDomain } from "@/lib/products/page-extract";
@@ -11,14 +12,14 @@ import { registrableDomain } from "@/lib/products/page-extract";
 /** One compared tool as shown: its official image (null: a plain tile with its name) and who it is credited to. */
 export type ComparisonTile = { name: string; brand: string; url: string | null };
 
-export function comparisonImageRows(): ComparisonImageRow[] {
+export function comparisonImageRows(verified?: VerifiedMakers): ComparisonImageRow[] {
   let text: string;
   try {
     text = readFileSync(path.join(process.cwd(), COMPARISON_IMAGES_FILE), "utf8");
   } catch {
     return [];
   }
-  const { rows, problems } = parseComparisonImages(text);
+  const { rows, problems } = parseComparisonImages(text, verified);
   if (problems.length) log.warn("comparison image rows refused", { stage: "IMAGE_ENRICHMENT", problems: problems.slice(0, 12) });
   return rows;
 }
@@ -50,17 +51,24 @@ export function comparisonTileSets(rows: ComparisonImageRow[], states: ReadonlyM
   return sets;
 }
 
+/** The hand-made file's rows plus the automatic rows of every other comparison (hand rows win), from the stored settings. */
+export function comparisonRowsFrom(stored: ReadonlyMap<string, string>): ComparisonImageRow[] {
+  const auto = autoRows(stored);
+  return mergeComparisonRows(comparisonImageRows(verifiedMakers(auto)), auto);
+}
+
 /** One file read and one query per request. An unreadable store leaves the file's own images. */
 export const comparisonImages = cache(async (): Promise<Map<string, ComparisonTile[]>> => {
-  const rows = comparisonImageRows();
-  if (!rows.length) return new Map();
   const stored = await db.automationSetting
-    .findMany({ where: { key: { startsWith: STATE_PREFIX } }, select: { key: true, value: true } })
+    .findMany({ where: { OR: [{ key: { startsWith: STATE_PREFIX } }, { key: { startsWith: AUTO_PREFIX } }] }, select: { key: true, value: true } })
     .catch((error: unknown) => {
       log.warn("comparison image states unreadable", { stage: "IMAGE_ENRICHMENT", error: String(error).slice(0, 200) });
       return [];
     });
-  return comparisonTileSets(rows, new Map(stored.map((s) => [s.key, s.value])));
+  const values = new Map(stored.map((s) => [s.key, s.value]));
+  const rows = comparisonRowsFrom(values);
+  if (!rows.length) return new Map();
+  return comparisonTileSets(rows, values);
 });
 
 /** "Image: A, B": the credit of the tiles that show an image. */

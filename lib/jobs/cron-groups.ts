@@ -3,7 +3,7 @@
  * single invocation, each under its own lock and JobRun record. Only database-bound jobs (or free,
  * time-limited direct fetches) that share a cadence are grouped, and each group's runtime stays below the 300 s
  * function limit. reclassify-content (the longest, ~95 s measured) is not grouped: it has its own weekly
- * entry, and its scheduled run is off until the owner switches it on. A failing or locked job never stops the
+ * entry, and its scheduled run is on unless the owner switches it off. A failing or locked job never stops the
  * next one. Plain names only (no imports): lib/ops/cron-schedule.ts reads this on Admin pages.
  */
 export const CRON_GROUPS: Record<string, readonly string[]> = {

@@ -27,7 +27,7 @@ function graph(entry: string): string[] {
 }
 
 describe("reviewed-price check is free by construction", () => {
-  it.each(["lib/commerce/reviewed-price/check.ts", "lib/commerce/reviewed-price/mapping.ts", "lib/commerce/reviewed-price/owner-list.ts"])("%s imports no paid module", (entry) => {
+  it.each(["lib/commerce/reviewed-price/check.ts", "lib/commerce/reviewed-price/mapping.ts", "lib/commerce/reviewed-price/owner-list.ts", "lib/commerce/reviewed-price/auto-discovery.ts", "lib/commerce/reviewed-price/brand-domain.ts"])("%s imports no paid module", (entry) => {
     const files = graph(entry);
     expect(files).toContain("lib/net/safe-fetch.ts");
     expect(files.filter((f) => PAID.test(f))).toEqual([]);

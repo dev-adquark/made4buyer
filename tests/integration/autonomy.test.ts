@@ -112,8 +112,8 @@ describe("source health and fallback", () => {
 
 describe("admin automation switches", () => {
   it("default on; pausing a capability pauses its scheduled job but a manual run still works", async () => {
-    // Everything is on except the opt-in scheduled reclassification.
-    expect(Object.entries(await getSwitches()).filter(([, on]) => !on).map(([k]) => k)).toEqual(["scheduled_reclassify"]);
+    // Everything is on by default, scheduled reclassification and image enrichment included (no stored value = on).
+    expect(Object.entries(await getSwitches()).filter(([, on]) => !on).map(([k]) => k)).toEqual([]);
     await setSwitch("image_enrichment", false, admin);
     expect(await runJob("enrich-images", "cron")).toMatchObject({ status: "PAUSED" });
     expect(await runJob("enrich-images", "admin:test")).not.toMatchObject({ status: "PAUSED" });

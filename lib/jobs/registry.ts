@@ -18,6 +18,7 @@ import { runMatchReviewedProducts } from "@/lib/commerce/match-reviewed";
 import { runReviewedPriceCheck } from "@/lib/commerce/reviewed-price/check";
 import { publishReviewedPrices } from "@/lib/commerce/reviewed-price/publish";
 import { log } from "@/lib/log";
+import { runAutoDiscovery } from "@/lib/commerce/reviewed-price/auto-discovery";
 import { runWeeklyOwnerList } from "@/lib/commerce/reviewed-price/owner-list";
 import { runContentRewrite } from "@/lib/pipeline/rewrite";
 import { pruneVerificationEvents } from "@/lib/commerce/verification-events";
@@ -72,7 +73,20 @@ async function runOwnerListThenCheck(trigger: string) {
     log.error("weekly owner list failed", { stage: "COMMERCE", trigger, error: String(error).slice(0, 300) });
     return { error: String(error).slice(0, 200) };
   });
-  return { ...(await runReviewedPriceCheck(trigger, { publish: publishReviewedPrices })), ownerList };
+  // Then, for each published review that still has no official page, an automatic and free search (stored products, the brand's sitemap, a Shopify catalogue) whose every candidate must pass the check's strict page judgement. Bounded; never stops the check.
+  const autoDiscovery = await runAutoDiscovery(trigger).catch((error: unknown) => {
+    log.error("weekly auto discovery failed", { stage: "COMMERCE", trigger, error: String(error).slice(0, 300) });
+    return { error: String(error).slice(0, 200) };
+  });
+  const check = await runReviewedPriceCheck(trigger, { publish: publishReviewedPrices });
+  const found = "found" in autoDiscovery ? ` Auto discovery: ${autoDiscovery.found} found of ${autoDiscovery.attempted} tried (${autoDiscovery.deferred} deferred, ${autoDiscovery.noBrand} without a registry brand).` : "";
+  return { ...check, reason: `${check.reason}${found}`.slice(0, 1200), ownerList, autoDiscovery };
+}
+
+/** The dry run also reports what the automatic discovery would find (it saves nothing). */
+async function dryCheckWithDiscovery(trigger: string) {
+  const autoDiscovery = await runAutoDiscovery(trigger, { dryRun: true }).catch((error: unknown) => ({ error: String(error).slice(0, 200) }));
+  return { ...(await runReviewedPriceCheck(trigger, { dryRun: true })), autoDiscovery };
 }
 
 export const JOBS = {
@@ -167,7 +181,7 @@ export const JOBS = {
   // Admin-confirmed official pages of reviewed products (lib/commerce/reviewed-price): free direct
   // fetches only, once a week in the weekly-content cron group. The dry run only reports.
   "reviewed-price-check": { lockTtlMs: 6 * 60_000, run: (trigger: string) => runOwnerListThenCheck(trigger), locked: true },
-  "reviewed-price-check-dry": { lockTtlMs: 6 * 60_000, run: (trigger: string) => runReviewedPriceCheck(trigger, { dryRun: true }), locked: true },
+  "reviewed-price-check-dry": { lockTtlMs: 6 * 60_000, run: (trigger: string) => dryCheckWithDiscovery(trigger), locked: true },
   // Official tool images of the comparison articles (lib/images/comparison-image-check.ts): free direct
   // requests only, once a week in the weekly-content cron group.
   "comparison-image-check": { lockTtlMs: 5 * 60_000, run: (trigger: string) => runComparisonImageCheck(trigger), locked: true },

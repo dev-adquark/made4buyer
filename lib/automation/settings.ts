@@ -14,13 +14,13 @@ export const SWITCHES = {
   articles: { label: "Evening articles", help: "19:00 IST Keyword-to-Blog informational article.", default: true },
   keyword_to_blog: { label: "Keyword-to-Blog generation", help: "Off stops all generation requests (quota protection).", default: true },
   external_ingestion: { label: "External source ingestion", help: "Apify crawls, collection and the Content API feed.", default: true },
-  image_enrichment: { label: "Image enrichment", help: "Image backfill: exact product photos; Pexels for guides only.", default: true },
+  image_enrichment: { label: "Image enrichment", help: "Image backfill: exact product photos; Pexels for guides only. On by default (nothing stored means on); an explicit off you saved stays off.", default: true },
   affiliate_enrichment: { label: "Affiliate enrichment", help: "Affiliate wrapping of retailer links; has an effect only when an affiliate provider is configured (AFFILIATE_PROVIDER).", default: true },
   product_enrichment: { label: "Product data enrichment", help: "Field-level product facts from the review source, known product pages and official/retailer pages, with provenance.", default: true },
   commerce_engine: { label: "Commerce engine", help: "Apify crawls of official brand sites: product discovery, extraction, exact matching, offers (budget-capped).", default: true },
   retries: { label: "Automatic retries", help: "Retry of failed pipeline stages.", default: true },
   content_rewrite: { label: "Content rewrite", help: "AI rewrite of EXCERPT-rights reviews into original wording (Claude API, budget-capped), so they publish as Made4Buyers' own content with no third-party attribution.", default: true },
-  scheduled_reclassify: { label: "Scheduled reclassification", help: "Weekly reclassify-content run (re-files stored content after rule changes). Off until you switch it on; try Admin → Jobs → Run now first.", default: false },
+  scheduled_reclassify: { label: "Scheduled reclassification", help: "Weekly reclassify-content run (re-files stored content after rule changes). On by default (nothing stored means on); an explicit off you saved stays off.", default: true },
 } as const;
 
 export type SwitchKey = keyof typeof SWITCHES;

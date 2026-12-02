@@ -17,5 +17,5 @@ export const clearReviewedPriceOnly = (brandId: string) => db.automationSetting.
 /** The brands the free check may read: every enabled one, and those added for it alone. */
 export async function reviewedPriceBrands() {
   const only = await db.automationSetting.findMany({ where: { key: { startsWith: PREFIX } }, select: { key: true } });
-  return db.commerceBrand.findMany({ where: { OR: [{ enabled: true }, { id: { in: only.map((r) => r.key.slice(PREFIX.length)) } }] } });
+  return db.commerceBrand.findMany({ where: { OR: [{ enabled: true }, { id: { in: only.map((r) => r.key.slice(PREFIX.length)) } }] }, orderBy: [{ enabled: "desc" }, { name: "asc" }] });
 }

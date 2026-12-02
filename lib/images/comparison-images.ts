@@ -53,7 +53,14 @@ const MAKER_PAGE_EXCEPTIONS: Readonly<Record<string, readonly string[]>> = { "me
 /** Kinds that may show rows of the file: comparisons, and a listed roundup article (only the slugs in the file are affected). */
 export const showsComparisonImages = (kind: string | null | undefined) => kind === "COMPARISON" || kind === "BUYING_GUIDE" || kind === "AI_GUIDE";
 
-const listed = (domain: string) => Object.prototype.hasOwnProperty.call(COMPARISON_MAKER_HOSTS, domain);
+/**
+ * `verified`: the exact image hosts a maker's domain was verified with by the automatic discovery
+ * (lib/images/comparison-auto.ts). A domain is listed when it is in the hand list above or verified.
+ */
+export type VerifiedMakers = ReadonlyMap<string, readonly string[]>;
+
+const listed = (domain: string, verified?: VerifiedMakers) => Object.prototype.hasOwnProperty.call(COMPARISON_MAKER_HOSTS, domain) || Boolean(verified?.has(domain));
+const hostsOf = (domain: string, verified?: VerifiedMakers): readonly string[] => [...(COMPARISON_MAKER_HOSTS[domain] ?? []), ...(verified?.get(domain) ?? [])];
 const onDomainHost = (host: string, domain: string) => host === domain || host.endsWith(`.${domain}`);
 
 export type ComparisonImageRow = {
@@ -66,6 +73,8 @@ export type ComparisonImageRow = {
   sourcePage: string | null;
   /** The verified official image; null when there is none (or the row's URL breaks a rule). */
   image: string | null;
+  /** Automatic rows only: the exact extra image host recorded when the maker's page was verified (the row's own allowance; no code list). */
+  hosts?: readonly string[];
 };
 
 /** Query parameters that carry an access token or a signature: such an address is never stored or shown. */
@@ -87,21 +96,24 @@ function plainHttps(raw: string): URL | null {
 }
 
 /** A page on a listed maker's own domain, or one of its exact listed pages elsewhere. */
-export function makerPageAllowed(raw: string, domain: string): boolean {
+export function makerPageAllowed(raw: string, domain: string, verified?: VerifiedMakers): boolean {
   const u = plainHttps(raw);
-  if (!u || !listed(domain)) return false;
+  if (!u || !listed(domain, verified)) return false;
   return onDomainHost(u.hostname.toLowerCase(), domain) || Boolean(MAKER_PAGE_EXCEPTIONS[domain]?.includes(raw));
 }
 
 /** An image on a listed maker's own domain or on a host listed for that maker alone. Never SVG, never a token. */
-export function comparisonImageAllowed(src: string, domain: string): boolean {
+export function comparisonImageAllowed(src: string, domain: string, verified?: VerifiedMakers): boolean {
   const u = plainHttps(src);
-  if (!u || !listed(domain) || /\.svg$/i.test(u.pathname)) return false;
+  if (!u || !listed(domain, verified) || /\.svg$/i.test(u.pathname)) return false;
   const host = u.hostname.toLowerCase();
-  return onDomainHost(host, domain) || COMPARISON_MAKER_HOSTS[domain].includes(host);
+  return onDomainHost(host, domain) || hostsOf(domain, verified).includes(host);
 }
 
-export function parseComparisonImages(text: string): { rows: ComparisonImageRow[]; problems: string[] } {
+/** The allowance of one automatic row: its own domain and the one image host recorded at verification. */
+export const rowVerified = (row: Pick<ComparisonImageRow, "domain" | "hosts">): VerifiedMakers | undefined => (row.hosts ? new Map([[row.domain, row.hosts]]) : undefined);
+
+export function parseComparisonImages(text: string, verified?: VerifiedMakers): { rows: ComparisonImageRow[]; problems: string[] } {
   const csv = parseCsv(text, { maxRows: 1_000, maxFieldLength: 2_000 });
   if (!csv.ok) return { rows: [], problems: [csv.error] };
   const [header, ...records] = csv.rows;
@@ -118,9 +130,9 @@ export function parseComparisonImages(text: string): { rows: ComparisonImageRow[
     if (seen.has(key)) return void problems.push(`${at}: order ${position} is already used for this slug`);
     seen.add(key);
     const domain = registrableDomain(domainText.toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, ""));
-    const sourcePage = page && makerPageAllowed(page, domain) ? page : null;
-    const ok = Boolean(image && sourcePage && comparisonImageAllowed(image, domain));
-    if (image && !ok) problems.push(`${at}: image refused (${!listed(domain) ? `"${domain}" is not a listed maker domain` : !sourcePage ? "source_page is not an https page of the maker" : "image address breaks the official-image rule"})`);
+    const sourcePage = page && makerPageAllowed(page, domain, verified) ? page : null;
+    const ok = Boolean(image && sourcePage && comparisonImageAllowed(image, domain, verified));
+    if (image && !ok) problems.push(`${at}: image refused (${!listed(domain, verified) ? `"${domain}" is not a listed maker domain` : !sourcePage ? "source_page is not an https page of the maker" : "image address breaks the official-image rule"})`);
     rows.push({ slug, order: position, tool, domain, sourcePage, image: ok ? image : null });
   });
   rows.sort((a, b) => a.slug.localeCompare(b.slug) || a.order - b.order);
@@ -150,7 +162,7 @@ export function stateFor(row: ComparisonImageRow, value: string | undefined): Co
   try {
     const s = JSON.parse(value) as ComparisonImageState;
     if (s.file !== row.image || s.page !== row.sourcePage) return null;
-    if (s.image !== null && !(typeof s.image === "string" && comparisonImageAllowed(s.image, row.domain))) return null;
+    if (s.image !== null && !(typeof s.image === "string" && comparisonImageAllowed(s.image, row.domain, rowVerified(row)))) return null;
     return s;
   } catch {
     return null;
