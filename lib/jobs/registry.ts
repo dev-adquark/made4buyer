@@ -5,7 +5,7 @@ import { runCollectScrapes, runScrapeSources } from "@/lib/pipeline/apify";
 import { runIngestion } from "@/lib/pipeline/ingest";
 import { reviewUrl } from "@/lib/pipeline/render-model";
 import { config } from "@/lib/config";
-import { withApiInvocation } from "@/lib/ops/api-guard";
+import { withApiInvocation, withBudgetStatus } from "@/lib/ops/api-guard";
 import { LockHeldError, withLock } from "./lock";
 import { errorSummary, finishJobRun, recordJobRun, runStatusFor, startJobRun } from "./run-log";
 import { runDataAudit } from "@/lib/ops/data-audit";
@@ -28,6 +28,7 @@ import { switchFeedBackToApi } from "@/lib/feed/fallback";
 import { runProductFeed } from "@/lib/feed/products";
 import { runImageBackfillWithCorrection } from "@/lib/images/hero-correction";
 import { runImageIntegrity } from "@/lib/images/integrity";
+import { runComparisonImageCheck } from "@/lib/images/comparison-image-check";
 import { runAffiliateLinks } from "@/lib/affiliate/apply";
 import { runGscMaintenance } from "@/lib/gsc";
 import { runReclassify } from "./reclassify";
@@ -173,6 +174,9 @@ export const JOBS = {
   // fetches only, once a week in the weekly-content cron group. The dry run only reports.
   "reviewed-price-check": { lockTtlMs: 6 * 60_000, run: (trigger: string) => runOwnerListThenCheck(trigger), locked: true },
   "reviewed-price-check-dry": { lockTtlMs: 6 * 60_000, run: (trigger: string) => runReviewedPriceCheck(trigger, { dryRun: true }), locked: true },
+  // Official tool images of the comparison articles (lib/images/comparison-image-check.ts): free direct
+  // requests only, once a week in the weekly-content cron group.
+  "comparison-image-check": { lockTtlMs: 5 * 60_000, run: (trigger: string) => runComparisonImageCheck(trigger), locked: true },
   // Commerce verification: offer destination checks (robots.txt respected, ≤ COMMERCE_LINK_CHECKS_PER_RUN) and official-source status.
   "commerce-validate-links": { lockTtlMs: 10 * 60_000, run: (trigger: string) => runLinkValidation(trigger), locked: true },
   "commerce-official-verify": { lockTtlMs: 10 * 60_000, run: (trigger: string) => runOfficialVerify(trigger), locked: true },
@@ -218,6 +222,7 @@ export const JOB_SWITCHES: Partial<Record<string, SwitchKey[]>> = {
   "commerce-official-verify": ["commerce_engine"],
   "reviewed-price-check": ["commerce_engine"],
   "reviewed-price-check-dry": ["commerce_engine"],
+  "comparison-image-check": ["image_enrichment"],
   "commerce-classify-deals": ["commerce_engine"],
   "deals-weekly-refresh": ["commerce_engine"],
   "brand-logos": ["commerce_engine"],
@@ -226,7 +231,7 @@ export const JOB_SWITCHES: Partial<Record<string, SwitchKey[]>> = {
   "reclassify-content": ["scheduled_reclassify"],
 };
 
-const DID_NOT_RUN = new Set(["PAUSED", "BLOCKED_BY_ENVIRONMENT", "NOT_AVAILABLE_IN_ENVIRONMENT", "NOT_CONFIGURED", "DISABLED", "SKIPPED", "FAILED", "AUTH_FAILED", "NOT_DUE", "BLOCKED", "RETRYING", "REJECTED", "BUDGET_EXHAUSTED"]);
+const DID_NOT_RUN = new Set(["PAUSED", "BLOCKED_BY_ENVIRONMENT", "NOT_AVAILABLE_IN_ENVIRONMENT", "NOT_CONFIGURED", "DISABLED", "SKIPPED", "FAILED", "AUTH_FAILED", "NOT_DUE", "BLOCKED", "RETRYING", "REJECTED", "BUDGET_EXHAUSTED", "BUDGET_UNVERIFIED"]);
 
 /** Whether a job's result means it actually did its work, so callers never report a no-op as success. */
 export function jobOutcome(result: unknown): { ran: boolean; status: string; reason?: string } {
@@ -253,7 +258,7 @@ export async function runJob(name: JobName, trigger: string): Promise<unknown> {
   const record = await startJobRun(name, trigger);
   try {
     // One invocation: a paid-API result fetched once is reused by every later step (lib/ops/api-guard.ts).
-    const result = await withApiInvocation(() => (job.locked ? withLock(`job:${name}`, job.lockTtlMs, () => run(trigger)) : run(trigger)));
+    const result = await withApiInvocation(async () => withBudgetStatus(await (job.locked ? withLock(`job:${name}`, job.lockTtlMs, () => run(trigger)) : run(trigger))), name);
     const outcome = jobOutcome(result);
     await finishJobRun(record, { status: runStatusFor(outcome), outcome: outcome.status, reason: outcome.reason });
     return result;

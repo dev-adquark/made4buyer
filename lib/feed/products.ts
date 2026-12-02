@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
-import { chargeRunBudget } from "@/lib/ops/api-guard";
+import { reservePaidCall } from "@/lib/ops/api-guard";
+import { productFeedReservation } from "@/lib/ops/daily-ledger";
 import { config } from "@/lib/config";
 import { log } from "@/lib/log";
 import { safeFetch } from "@/lib/net/safe-fetch";
@@ -127,18 +128,22 @@ export async function runProductFeed(trigger: string): Promise<FeedRunResult & {
   }
   if (trigger === "cron" && health.lastRunAt && Date.now() - Date.parse(health.lastRunAt) < MIN_DAYS_BETWEEN_RUNS * 86_400_000) return { status: "SKIPPED", mode: "API", reason: `not due: the last run was ${health.lastRunAt}; the feed runs once a week`, trigger };
   const result = await runApiFeed(key, trigger);
+  // Not called for lack of budget: not a failure of the price API (never counts towards the Apify switch).
+  if (result.notCalled) return { ...result, mode: "API" };
   const ok = result.status === "OK";
   const counted = await recordApiRun(ok, ok ? null : (result.reason ?? result.status), trigger);
   if (counted.switched) return { ...result, mode: "APIFY", fallback: { switched: true, apify: await startApifyFallback(trigger), mirrored: await mirrorApifyProducts() } };
   return { ...result, mode: "API", ...(ok ? {} : { fallback: { consecutiveFailures: counted.failures, switchesAt: 3 } }) };
 }
 
-async function runApiFeed(key: string, trigger: string): Promise<FeedRunResult> {
+async function runApiFeed(key: string, trigger: string): Promise<FeedRunResult & { notCalled?: true }> {
   // ONE call per run: the deals feed at its largest page. Every product of the week comes from it.
   const u = new URL(`${config.productFeed.base()}/deals`);
-  u.searchParams.set("limit", String(config.productFeed.limit()));
-  const over = chargeRunBudget("rightprice");
-  if (over) return { status: "SKIPPED", reason: over.reason, trigger };
+  // The page is sized so that even a full answer cannot cost more than what is reserved for it.
+  const { limit, usd, perResultUsd } = productFeedReservation();
+  u.searchParams.set("limit", String(limit));
+  const paid = await reservePaidCall("rightprice", usd);
+  if (!paid.ok) return { status: paid.code.startsWith("BUDGET_") ? paid.code : "SKIPPED", reason: paid.reason, trigger, notCalled: true };
   const res = await safeFetch(u.toString(), { headers: authed(key), timeoutMs: 60_000, maxRedirects: 2, readBody: true, maxBytes: 8_000_000 });
   if (!res.ok || res.body == null) return { status: res.status === 401 || res.status === 403 ? "AUTH_FAILED" : "FAILED", reason: res.error ? `${res.error.kind}: ${res.error.message}` : `HTTP ${res.status}`, trigger };
   let body: unknown;
@@ -148,6 +153,8 @@ async function runApiFeed(key: string, trigger: string): Promise<FeedRunResult> 
     return { status: "FAILED", reason: "the feed response was not JSON", trigger };
   }
   const raws = resultList(isObj(body) && Array.isArray(body.deals) ? { results: body.deals } : body);
+  // Billed per result returned. An empty or unreadable answer keeps the whole reservation counted.
+  if (raws.length) await paid.settle(raws.length * perResultUsd);
   const now = Date.now();
   const rows = dedupe(raws, (r) => feedRow(r, now));
   const saved = await saveRows(rows);

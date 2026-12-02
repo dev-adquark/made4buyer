@@ -8,9 +8,9 @@
  */
 export const CRON_GROUPS: Record<string, readonly string[]> = {
   // Monday 07:15 UTC: the reviewed-product price check first, so it is never skipped for lack of time
-  // (free direct fetches of confirmed official pages, stops itself after 60 s), then title years
-  // (database only).
-  "weekly-content": ["reviewed-price-check", "fix-title-years"],
+  // (free direct fetches of confirmed official pages, stops itself after 60 s), then the comparison
+  // articles' official images (free requests, 60 s), then title years (database only).
+  "weekly-content": ["reviewed-price-check", "comparison-image-check", "fix-title-years"],
   // Monday 07:50 UTC: product facts, failure retries, then the publish cycle (last, so it sees both).
   "weekly-publish": ["enrich-products", "retry-failed", "publish-cycle"],
   // 1st and 15th, 03:00 UTC: housekeeping, stale-content flags and brand logos.

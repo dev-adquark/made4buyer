@@ -1098,3 +1098,27 @@ details summary { cursor: pointer; font-weight: 600; }
 
 /* Category placeholders carry words: shown whole, never cropped, zoomed or blended (every surface). */
 img[src*="placeholders"] { object-fit: contain !important; transform: none !important; }
+
+/* Comparison articles: every compared tool's official image side by side (components/comparison-grid.tsx).
+   2 tools: two columns; 3: three (two on phones for the article); 4: two by two. */
+.cmp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; }
+.cmp-grid[data-count="1"] { grid-template-columns: minmax(0, 1fr); }
+.cmp-grid[data-count="3"], .cmp-grid[data-count="5"], .cmp-grid[data-count="6"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cmp-tile { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--sheet); }
+.cmp-media { position: relative; flex: 1 1 auto; min-height: 0; }
+.cmp-grid .cmp-media img { position: absolute; inset: 0; width: 100%; height: 100%; padding: 4px; object-fit: contain; background: #fff; color: transparent; transform: none; }
+.cmp-plain { position: absolute; inset: 0; display: grid; place-items: center; padding: 6px; text-align: center; overflow: hidden; overflow-wrap: anywhere; font: 700 15px/1.2 var(--f-ui); color: var(--ink); }
+.cmp-name, .cmp-credit { display: block; padding: 0 8px; overflow-wrap: anywhere; }
+.cmp-name { padding-top: 6px; font: 600 14px/1.3 var(--f-ui); color: var(--ink); }
+.cmp-credit { padding-block: 2px 4px; font: 400 10.5px/1.35 var(--f-mono); letter-spacing: 0.02em; color: var(--muted); }
+.cmp-grid.hero { border: 1px solid var(--rule); background: var(--rule); gap: 1px; }
+.cmp-grid.hero .cmp-media { flex: none; aspect-ratio: 4 / 3; }
+.cmp-grid.card, .cmp-grid.row { position: absolute; inset: 0; grid-auto-rows: minmax(0, 1fr); background: var(--rule); gap: 1px; }
+/* Room for the kind label over a card's top edge. */
+.review-card:not(.row) .cmp-grid.card { padding-top: 40px; background: var(--cat-soft); }
+.cmp-grid.row .cmp-plain { padding: 2px; font-size: 9.5px; }
+.cmp-grid.card .cmp-plain { font-size: 13px; }
+@media (max-width: 600px) {
+  .cmp-grid.hero[data-count="3"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cmp-grid.hero[data-count="3"] > :last-child { grid-column: 1 / -1; }
+}

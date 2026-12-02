@@ -6,6 +6,7 @@ import { integrationStatus } from "@/lib/config";
 import { db } from "@/lib/db";
 import { jobOutcome, JOBS } from "@/lib/jobs/registry";
 import { apifyConfigured } from "@/lib/pipeline/apify";
+import { paidSpendToday, productFeedReservation } from "@/lib/ops/daily-ledger";
 import { affiliateCost, apifyCommerceCost, apifyReviewCost, contentApiCost, gscCost, keywordToBlogCost, pexelsCost, rewriteCost, type CostInfo } from "@/lib/ops/api-costs";
 
 const FREE: CostInfo = { nature: "FREE", label: "Free", detail: "No external paid/quota API is called." };
@@ -37,13 +38,14 @@ function jobCosts(review: CostInfo, commerce: CostInfo, kwToBlog: CostInfo, pexe
     "commerce-official-verify": FREE,
     "reviewed-price-check": FREE,
     "reviewed-price-check-dry": FREE,
+    "comparison-image-check": FREE,
     "commerce-classify-deals": FREE,
     "data-audit": FREE,
     "deals-weekly-refresh": commerce,
     "brand-logos": FREE,
     "commerce-direct-crawl": FREE,
     "deal-price-recheck": FREE,
-    "daily-products": FREE,
+    "daily-products": { nature: "PAID_UNTRACKED", label: `Paid · up to $${productFeedReservation().usd.toFixed(2)} per run`, detail: "One call to the price API, billed per result returned; reserved from the daily paid limit." },
     "product-feed-use-api": FREE,
     "commerce-multibrand-crawl": commerce,
   };
@@ -75,12 +77,13 @@ const DESCRIPTIONS: Record<keyof typeof JOBS, string> = {
   "commerce-match-reviewed-apply": "Not scheduled, admin only. Run commerce-match-reviewed first: this attaches exactly those identifier matches, with the evidence in the match log. Safe to repeat. Prices stay hidden unless checked within the public freshness window; no page is fetched, no API called.",
   "reviewed-price-check": "Weekly (Monday, in the weekly-content group) and free: first applies the repository’s Owner list (database only; a URL an admin removed or saved is left as the admin set it), then reads each reviewed product's confirmed official page (Admin → Reviewed prices), or its already linked official page, once with a direct fetch (robots.txt respected, no retry), and stores the price and maker photo only on an exact identity. Prices show for the public price window (8 days) after the check. No paid API can be called.",
   "reviewed-price-check-dry": "Dry run of reviewed-price-check: fetches the same pages and reports the price and photo found, or why a page was rejected. Writes nothing.",
+  "comparison-image-check": "Weekly (Monday, in the weekly-content group) and free: requests every official tool image of the comparison articles (data/commerce/comparison-images.csv). A broken one is replaced by the og:image of the row’s official source page only when that og:image named the file while it worked and the new one passes the same host rules and loads, else the tool shows a plain tile with its name. A refusal (403, 429, robots.txt, a bot check) or an unreachable host changes nothing.",
   "commerce-official-verify": "Label products VERIFIED only when an exact-matched page on the brand's official domain exists; otherwise MISMATCH (official page is another variant), NOT_FOUND (brand crawled in 30 days, no match) or unchecked.",
   "commerce-classify-deals": "Store each offer's deal status (ACTIVE, VERIFIED, EXPIRED, INVALID, BROKEN, CONFLICTING, UNVERIFIED) using the same decision /deals makes live. Writes only changes, each recorded as a verification event (into/out of ACTIVE also audited). /deals itself always decides live.",
   "data-audit": "Scan published content and commerce data for unverified, stale, conflicting, duplicate, broken and unsourced items (Admin → Data audit); the only fix is FRESH→STALE for offers past the public price window, audited. Never deletes or rewrites.",
   "deals-weekly-refresh": "Weekly deals refresh (slot set in Admin → Commerce; default Sunday 06:00 UTC). Called daily; runs once per week: collect runs → stale offers → price re-check runs for brands with deals → discovery for brands not crawled in 7 days → every offer link → official verification → data audit → summary. Resumable across invocations (hourly discover passes continue it); one brand failing never stops it. Run now forces a sweep.",
   "brand-logos": "Official brand logos for brands never checked, checked over 30 days ago or FAILED over a day ago (BRAND_LOGOS_PER_RUN, default 15; robots.txt respected, ≤ 1 request/s per site): the official home page's JSON-LD Organization logo, else its SVG / ≥ 96 px icons (on the brand's own domain only), else the Wikidata item with the brand's official website and name → its Commons logo (free licence). Every file is fetched and checked; nothing is guessed. Admin overrides (Sources) are never overwritten.",
-  "daily-products": "Once a week (Monday 04:20 UTC; a scheduled run is skipped if the last one was under 6 days ago), free of Apify while the price API works: reads the product feed (RIGHTPRICE_API_KEY), then searches the price API for every category that has retail products (lib/feed/categories.ts, ~45 searches, within 200 s) and adds every valid product with a photo to the Products page, to search and to Find my match (categories without reviews). Nothing is deleted; products the feed stops listing disappear after a week. Three runs in a row with no valid product switch the feed to Apify mode: the API is no longer called, one Apify commerce run is started (existing budget and switches), and the products that engine scrapes are mirrored every day.",
+  "daily-products": "Once a week (Monday 04:20 UTC; a scheduled run is skipped if the last one was under 6 days ago), free of Apify while the price API works: reads the product feed (RIGHTPRICE_API_KEY), in one call (the page is sized to PRODUCT_FEED_MAX_RUN_USD, $1.75 = 500 results, reserved from the daily paid limit) and adds every valid product with a photo to the Products page, to search and to Find my match (categories without reviews). Nothing is deleted; products the feed stops listing disappear after a week. Three runs in a row with no valid product switch the feed to Apify mode: the API is no longer called, one Apify commerce run is started (existing budget and switches), and the products that engine scrapes are mirrored every day.",
   "product-feed-use-api": "Not scheduled. Run now puts the product feed back on the price API after it switched to Apify mode (three daily runs in a row with no valid product). There is no automatic way back.",
   "deal-price-recheck": "Four passes, every Monday (each cron entry runs once a week), free (no Apify): re-reads the current price of every deal (list price above price) last checked over 20 hours ago, straight from the brand's own product page (robots.txt respected), most deals first, within a 230 s budget. A price that moved is updated, an ended deal stops showing, and a live one stays inside the public price window. Never changes a brand's discovery schedule.",
   "commerce-direct-crawl": "Two passes, every Monday (each cron entry runs once a week), no Apify: for up to COMMERCE_DIRECT_BRANDS_PER_RUN (15) due brands per pass, discovers product URLs the same way commerce-discover does (sitemap, robots.txt respected), then fetches each page directly (a plain HTTP GET) and runs it through the same normalize/match/offer pipeline. No budget, no cloud actor, no cost. Independent of commerce-discover/commerce-collect; a brand crawled by either keeps the same next-crawl schedule.",
@@ -91,7 +94,7 @@ const DESCRIPTIONS: Record<keyof typeof JOBS, string> = {
 export default async function JobsPage({ searchParams }: { searchParams: SearchParams }) {
   await requireAdminPage();
   const sp = await searchParams;
-  const [locks, runs, lastRuns, review, commerce, kwToBlog, rewrite] = await Promise.all([
+  const [locks, runs, lastRuns, review, commerce, kwToBlog, rewrite, today] = await Promise.all([
     db.jobLock.findMany(),
     db.revalidationRun.findMany({ orderBy: { startedAt: "desc" }, take: 30 }),
     db.auditLog.findMany({ where: { entityType: "job", action: { startsWith: "job.run." } }, orderBy: { createdAt: "desc" }, distinct: ["entityId"], select: { entityId: true, actor: true, createdAt: true, metadata: true } }),
@@ -99,6 +102,7 @@ export default async function JobsPage({ searchParams }: { searchParams: SearchP
     apifyCommerceCost(),
     keywordToBlogCost(),
     rewriteCost(),
+    paidSpendToday(),
   ]);
   const integrations = integrationStatus();
   const costs = jobCosts(review, commerce, kwToBlog, pexelsCost(), gscCost(), contentApiCost(), affiliateCost(), rewrite);
@@ -114,6 +118,21 @@ export default async function JobsPage({ searchParams }: { searchParams: SearchP
       <h1>Jobs &amp; runs</h1>
       <Flash ok={param(sp, "ok")} error={param(sp, "error")} />
       <p className="muted">Scheduled daily via Vercel Cron (vercel.json) and hourly or six-hourly via the GitHub Actions workflow, both at /api/cron/&lt;job&gt; (Bearer CRON_SECRET — {integrations.cron}). Every job holds a DB lock; stale locks expire automatically.</p>
+      <p data-testid="paid-today">
+        Paid APIs today ({today.day}, India time):{" "}
+        {today.readable ? (
+          <>
+            <strong>
+              ${today.spentUsd.toFixed(2)} of ${today.capUsd.toFixed(2)}
+            </strong>{" "}
+            reserved or spent in {today.calls} paid call{today.calls === 1 ? "" : "s"}. <Badge value={today.spentUsd >= today.capUsd ? "BUDGET_EXHAUSTED" : "within limit"} tone={today.spentUsd >= today.capUsd ? "warn" : "ok"} />
+          </>
+        ) : (
+          <>
+            <Badge value="BUDGET_UNVERIFIED" tone="warn" /> the spend ledger cannot be read: paid calls are refused.
+          </>
+        )}
+      </p>
       <p className="small muted">
         Cost (lib/ops/api-costs.ts): Free · Paid with a real tracked $ budget (basis: {review.basis === "estimated" || commerce.basis === "estimated" ? "includes an estimate for runs Apify has not reported yet" : "Apify-reported actual"}) · a paid plan this app cannot price per request (a quota is shown instead) · or unavailable. Full provider list and $ figures: <Link href="/admin/integrations">Integrations</Link>.
       </p>

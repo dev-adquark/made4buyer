@@ -627,7 +627,10 @@ export async function runDailyArticle(
     ).replace(/^Keyword-to-Blog:\s*/, "");
     // The provider's daily quota is spent: the topic did nothing wrong (its attempt is not
     // counted), and further calls today would only fail, so the slot stops for today.
-    const quota = /daily (api )?request limit|quota/i.test(message);
+    // Our own paid limit refused the call: nothing was requested, so no attempt or quota is counted.
+    const notCalled = error instanceof PipelineError && error.details?.budgetBlocked === true;
+    if (notCalled) await db.automationSlot.update({ where: { id: row.id }, data: { apiCalls: { decrement: 1 }, ...(manual ? {} : { attempts: row.attempts }) } });
+    const quota = notCalled || /daily (api )?request limit|quota/i.test(message);
     await db.contentQueueItem.update({
       where: { id: topic.id },
       data: quota
@@ -638,7 +641,7 @@ export async function runDailyArticle(
     // of the primary key with a fallback configured is retried by the NEXT attempt, on the fallback key
     // (generateGuide makes one call per attempt; it marks the error retryable only in that case).
     const fallbackNext = quota && error instanceof PipelineError && error.details?.fallbackNext === true;
-    return fail(`Keyword-to-Blog: ${message}`, !quota || fallbackNext);
+    return fail(`Keyword-to-Blog: ${message}`, notCalled || !quota || fallbackNext);
   }
 
   // Duplicate agent, again: the generated post against everything that exists (exact only).

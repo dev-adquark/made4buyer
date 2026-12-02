@@ -12,7 +12,7 @@ import { JOBS, runJob } from "@/lib/jobs/registry";
 import { CRON_GROUPS } from "@/lib/jobs/cron-groups";
 import { freeFetchOnly } from "@/lib/net/outbound-block";
 import { safeFetch } from "@/lib/net/safe-fetch";
-import { chargeRunBudget, guardedApiCall } from "@/lib/ops/api-guard";
+import { guardedApiCall, reservePaidCall } from "@/lib/ops/api-guard";
 import { runIngestion } from "@/lib/pipeline/ingest";
 import { enrichProduct } from "@/lib/products/enrich";
 import { buildPageRenderModel } from "@/lib/pipeline/render-model";
@@ -502,7 +502,7 @@ describe("free only, weekly, importable", () => {
     const paid = vi.fn(async () => 1);
     await freeFetchOnly((u) => u.hostname === "www.acme-gear.com", async () => {
       expect(await guardedApiCall({ api: "apify", unit: "t", trigger: "t", call: paid })).toMatchObject({ status: "SKIPPED", code: "FREE_ONLY" });
-      expect(chargeRunBudget("rightprice")).toMatchObject({ code: "FREE_ONLY" });
+      expect(await reservePaidCall("rightprice")).toMatchObject({ ok: false, code: "FREE_ONLY" });
       expect((await safeFetch("https://api.apify.com/v2/acts")).error?.kind).toBe("BLOCKED_HOST");
     });
     expect(paid).not.toHaveBeenCalled();

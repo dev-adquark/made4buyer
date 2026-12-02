@@ -299,7 +299,7 @@ export async function runContentRewrite(trigger: string, now = new Date()): Prom
       failed++;
       // A systemic failure (bad key, rate limit, Claude unreachable, budget gone) applies to every
       // remaining review too: stop the run instead of burning each one's attempt count on it.
-      if (["BUDGET_EXHAUSTED", "AUTH_FAILED", "RATE_LIMITED", "UNAVAILABLE", "REWRITE_NOT_CONFIGURED"].includes(result.code)) stop = true;
+      if (["BUDGET_EXHAUSTED", "BUDGET_UNVERIFIED", "RUN_BUDGET_REACHED", "AUTH_FAILED", "RATE_LIMITED", "UNAVAILABLE", "REWRITE_NOT_CONFIGURED"].includes(result.code)) stop = true;
       else await db.normalizedReview.update({ where: { id: r.id }, data: { rewriteAttempts: { increment: 1 } } });
     }
   }

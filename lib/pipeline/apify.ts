@@ -1,7 +1,7 @@
 import { reportApifyRun } from "@/lib/universal-control/client";
 import type { ApifyRun, ReviewSource } from "@prisma/client";
 import { config } from "@/lib/config";
-import { guardedApiCall, runChargeCapUsd, onceInInvocation } from "@/lib/ops/api-guard";
+import { apifyRunQuery, guardedApiCall, onceInInvocation, RUN_BUDGET_USD } from "@/lib/ops/api-guard";
 import { db } from "@/lib/db";
 import { PipelineError } from "@/lib/errors";
 import { log } from "@/lib/log";
@@ -427,13 +427,14 @@ async function startSourceRunUnderCap(source: ReviewSource, trigger: string): Pr
     }
   }
   try {
-    const q = new URLSearchParams({ timeout: String(config.apify.runTimeoutSecs()), memory: String(config.apify.memoryMb()), maxTotalChargeUsd: String(runChargeCapUsd()) });
+    const maxUsd = config.apify.reviewRunMaxUsd();
+    const q = apifyRunQuery(maxUsd, config.apify.runTimeoutSecs());
     // One start per source per due slot: the basis is the source's previous run, so a duplicate trigger
     // that saw the same previous run finds the marker and does not start (or bill) a second run.
     const last = await db.apifyRun.findFirst({ where: { sourceId: source.id }, orderBy: { startedAt: "desc" }, select: { apifyRunId: true } });
     const guarded = await guardedApiCall({
       api: "apify",
-      estimatedUsd: config.apify.reviewRunEstimateUsd(),
+      estimatedUsd: maxUsd,
       unit: `start:source:${source.id}`,
       idempotencyBasis: last?.apifyRunId ?? "first",
       trigger,
@@ -507,12 +508,14 @@ export async function startCombinedRun(sources: ReviewSource[], trigger: string)
         /* the guarded call's own budget check fails closed */
       }
       if (fit < ready.length) ready.splice(Math.max(1, fit));
-      const q = new URLSearchParams({ timeout: String(config.apify.runTimeoutSecs()), memory: String(config.apify.memoryMb()), maxTotalChargeUsd: String(runChargeCapUsd()) });
+      // One run for several sources: one source's maximum each, never above the per-run limit.
+      const maxUsd = Math.min(RUN_BUDGET_USD, config.apify.reviewRunMaxUsd() * ready.length);
+      const q = apifyRunQuery(maxUsd, config.apify.runTimeoutSecs());
       const ids = ready.map((s) => s.id).sort();
       const last = await db.apifyRun.findMany({ where: { sourceId: { in: ids } }, orderBy: { startedAt: "desc" }, distinct: ["sourceId"], select: { apifyRunId: true } });
       const guarded = await guardedApiCall({
         api: "apify",
-      estimatedUsd: config.apify.reviewRunEstimateUsd(),
+      estimatedUsd: maxUsd,
         unit: `start:sources:${ids.join(",").slice(0, 120)}`,
         // The sources' previous runs: a duplicate trigger that saw the same ones starts nothing.
         idempotencyBasis: last.map((r) => r.apifyRunId).sort().join(",") || "first",

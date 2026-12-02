@@ -1,56 +1,40 @@
 import { config } from "@/lib/config";
 import { db } from "@/lib/db";
 import { log } from "@/lib/log";
+import { outboundBlocked, paidCallsBlocked } from "@/lib/net/outbound-block";
+import { paidSpendToday, reserveDailySpend, settleDailySpend, type DailyReservation } from "@/lib/ops/daily-ledger";
 import type { PriceHit } from "./normalize";
 
 /**
- * Daily spend limit of live price search, enforced in the database. Before every engine call the
- * call's worst-case cost (results asked for × cost per result) is added to today's counter in ONE
- * atomic statement that refuses when it would pass the limit: concurrent searches cannot overshoot.
+ * Live price search's share of the daily spend ledger (lib/ops/daily-ledger.ts): every engine call
+ * first reserves its worst case (results asked for × cost per result) from the ONE daily limit of
+ * all paid APIs, and from live search's own limit when that is lower (PRICE_SEARCH_DAILY_CAP_USD).
  * After the call the difference to the real cost (results returned) is given back. At the limit
  * live search is off until the next business day; the last good answer saved per query is shown
- * instead, however old. If the counter cannot be read or written, live search is treated as off.
+ * instead, however old. If the ledger cannot be read or written, live search is treated as off.
  */
 
-export const BUSINESS_TIMEZONE = "Asia/Kolkata";
-
-/** The business day ("2026-11-17") a moment falls in. */
-export function businessDay(now = Date.now()): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: BUSINESS_TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(now));
-}
+export { BUSINESS_TIMEZONE, businessDay } from "@/lib/ops/daily-ledger";
 
 const round = (n: number) => Math.round(n * 1e6) / 1e6;
 export const worstCaseCostUsd = () => round(config.priceSearch.maxResults() * config.priceSearch.costPerResultUsd());
 export const actualCostUsd = (results: number) => round(Math.max(0, results) * config.priceSearch.costPerResultUsd());
 
-/** true: the amount is reserved and the call may be made; false: not allowed (limit reached, or the counter is unavailable). */
-export async function reserveSearchSpend(usd: number, now = Date.now()): Promise<boolean> {
-  const cap = config.priceSearch.dailyCapUsd();
-  if (!(usd >= 0) || usd > cap) return false;
-  try {
-    const rows = await db.$queryRaw<Array<{ spentUsd: number }>>`
-      INSERT INTO "price_search_usage" ("day", "spentUsd", "calls", "updatedAt") VALUES (${businessDay(now)}, ${usd}, 1, now())
-      ON CONFLICT ("day") DO UPDATE SET "spentUsd" = "price_search_usage"."spentUsd" + ${usd}, "calls" = "price_search_usage"."calls" + 1, "updatedAt" = now()
-      WHERE "price_search_usage"."spentUsd" + ${usd} <= ${cap}
-      RETURNING "spentUsd"`;
-    return rows.length > 0;
-  } catch (error) {
-    log.warn("price search spend counter unavailable: live search treated as off", { error: String(error).slice(0, 160) });
-    return false;
-  }
+export type SearchReservation = Extract<DailyReservation, { ok: true }>;
+
+/** The reservation (the call may be made), or null: not allowed (a limit is reached, or the ledger is unavailable). */
+export async function reserveSearchSpend(usd: number, now = Date.now()): Promise<SearchReservation | null> {
+  if (outboundBlocked() || paidCallsBlocked()) return null;
+  const r = await reserveDailySpend({ usd, api: "price-search", own: { name: "live-search", capUsd: config.priceSearch.dailyCapUsd() }, now });
+  return r.ok ? r : null;
 }
 
-/** Gives back the part of a reservation that was not spent. */
-export async function settleSearchSpend(reservedUsd: number, actualUsd: number, now = Date.now()): Promise<void> {
-  const back = round(reservedUsd - actualUsd);
-  if (back <= 0) return;
-  await db.$executeRaw`UPDATE "price_search_usage" SET "spentUsd" = GREATEST(0, "spentUsd" - ${back}), "updatedAt" = now() WHERE "day" = ${businessDay(now)}`.catch((error) => log.warn("price search spend settle failed", { error: String(error).slice(0, 160) }));
-}
+/** Gives back the part of a reservation that was not spent (or records what was spent above it). */
+export const settleSearchSpend = (reservation: SearchReservation, actualUsd: number): Promise<void> => settleDailySpend(reservation, actualUsd);
 
-/** Today's spend, for Admin and tests. */
+/** Today's spend of ALL paid APIs (the shared ledger), for tests and Admin; capUsd is the total daily limit. */
 export async function searchSpendToday(now = Date.now()): Promise<{ day: string; spentUsd: number; calls: number; capUsd: number }> {
-  const row = await db.priceSearchUsage.findUnique({ where: { day: businessDay(now) } }).catch(() => null);
-  return { day: businessDay(now), spentUsd: row?.spentUsd ?? 0, calls: row?.calls ?? 0, capUsd: config.priceSearch.dailyCapUsd() };
+  return paidSpendToday(now);
 }
 
 const queryKey = (query: string) => query.toLowerCase();

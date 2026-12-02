@@ -15,6 +15,7 @@ import { safeFetch } from "@/lib/net/safe-fetch";
 import { contentSourceName } from "@/lib/pipeline/content-source";
 import { findPexelsImage, pexelsSearch } from "@/lib/pipeline/pexels";
 import { probePriceSearch } from "@/lib/price-search/client";
+import { reservePaidCall } from "./api-guard";
 import { runIntegrityChecks } from "./integrity";
 import { automationHealth } from "@/lib/automation/daily-article";
 import { affiliateConfigIssues, selectedProviderNames } from "@/lib/affiliate/provider";
@@ -112,6 +113,8 @@ async function keywordToBlog() {
   const key = config.aiGuides.key();
   if (!url || !key) return add("keywordToBlog", "BLOCKED_BY_ENVIRONMENT", { missing: [!url && "KEYWORD_TO_BLOG_API_URL", !key && "KEYWORD_TO_BLOG_API_KEY"].filter(Boolean) });
   if (process.env.KEYWORD_TO_BLOG_PROBE !== "true") return add("keywordToBlog", "OK", { configured: true, probed: false, note: "not called: every request, even a rejected one, uses daily quota (set KEYWORD_TO_BLOG_PROBE=true to probe)" });
+  const paid = await reservePaidCall("keyword-to-blog");
+  if (!paid.ok) return add("keywordToBlog", "FAIL", { configured: true, probed: false, code: paid.code, reason: paid.reason });
   const res = await safeFetch(url, { method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", Accept: "application/json" }, body: "{}", timeoutMs: 20000, maxRedirects: 0, readBody: true, maxBytes: 100_000 });
   let code: string | undefined;
   try {

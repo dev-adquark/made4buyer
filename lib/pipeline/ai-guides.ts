@@ -154,7 +154,7 @@ export async function generateGuide(req: GuideRequest) {
         maxBytes: 5_000_000,
       }),
   });
-  if (guarded.status !== "OK") throw new PipelineError("CONTENT_API_NOT_CONFIGURED", `Keyword-to-Blog call not made: ${guarded.code}: ${guarded.reason}`, undefined, false);
+  if (guarded.status !== "OK") throw new PipelineError("CONTENT_API_NOT_CONFIGURED", `Keyword-to-Blog call not made: ${guarded.code}: ${guarded.reason}`, { budgetBlocked: /^(BUDGET_|RUN_BUDGET)/.test(guarded.code) }, false);
   const res = guarded.value;
   const refused = !res.ok && res.error?.kind !== "TIMEOUT" && (res.status === 401 || res.status === 403 || res.status === 429 || /limit|quota/i.test(res.body ?? ""));
   if (refused && keyIndex === 0 && keys.length > 1) {

@@ -72,12 +72,12 @@ describe("live search daily limit", () => {
   });
 
   it("the next business day starts at zero", async () => {
-    expect(await reserveSearchSpend(0.5)).toBe(true);
-    expect(await reserveSearchSpend(0.1)).toBe(false);
-    expect(await reserveSearchSpend(0.5, Date.now() + 86_400_000)).toBe(true);
+    expect(await reserveSearchSpend(0.5)).not.toBeNull();
+    expect(await reserveSearchSpend(0.1)).toBeNull();
+    expect(await reserveSearchSpend(0.5, Date.now() + 86_400_000)).not.toBeNull();
   });
 
   it("an amount above the whole day's limit is refused", async () => {
-    expect(await reserveSearchSpend(0.6)).toBe(false);
+    expect(await reserveSearchSpend(0.6)).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 import { config } from "@/lib/config";
-import { guardedApiCall } from "@/lib/ops/api-guard";
+import { guardedApiCall, reservePaidCall } from "@/lib/ops/api-guard";
 import { PipelineError } from "@/lib/errors";
 import { log } from "@/lib/log";
 import { isRetryableStatus, safeFetch } from "@/lib/net/safe-fetch";
@@ -152,6 +152,8 @@ export async function fetchContentBatch(): Promise<FetchedBatch> {
       params: () => (/^https?:$/.test(new URL(target).protocol) ? null : { code: "INVALID_PARAMS", reason: "Content API URL is not http(s)" }),
       call: () => safeFetch(target, { headers, timeoutMs: config.contentApi.timeoutMs(), maxRedirects: 3, readBody: true, maxBytes: 20_000_000 }),
     });
+    // A spending limit reached after some pages: keep the pages already paid for.
+    if (guarded.status === "SKIPPED" && pages > 0 && /^(BUDGET_|RUN_BUDGET)/.test(guarded.code)) break;
     if (guarded.status !== "OK") throw new PipelineError("CONTENT_API_HTTP_ERROR", `Content API call not made: ${guarded.code}: ${guarded.reason}`, undefined, false);
     const result = guarded.value;
     const attempts = 1;
@@ -203,6 +205,8 @@ export async function probeContentApi(): Promise<ContentApiProbe> {
   } catch {
     return { status: "INVALID_RESPONSE", reason: "CONTENT_API_URL is not a valid URL" };
   }
+  const paid = await reservePaidCall("content-api");
+  if (!paid.ok) return { status: "HTTP_ERROR", reason: `not called: ${paid.code}: ${paid.reason}` };
   const res = await safeFetch(endpoint.toString(), { headers: contentApiHeaders(), timeoutMs: config.contentApi.timeoutMs(), maxRedirects: 3, readBody: true, maxBytes: 20_000_000 });
   if (!res.ok) return { status: "HTTP_ERROR", httpStatus: res.status, reason: res.error ? `${res.error.kind}` : res.status === 401 || res.status === 403 ? "authentication rejected: check CONTENT_API_KEY / CONTENT_API_AUTH_HEADER / CONTENT_API_AUTH_SCHEME" : `HTTP ${res.status}` };
   let payload: unknown;

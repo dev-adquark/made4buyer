@@ -3,7 +3,7 @@ import { config } from "@/lib/config";
 import { log } from "@/lib/log";
 import { safeFetch } from "@/lib/net/safe-fetch";
 import { priceMaxAgeMs } from "@/lib/public/offers";
-import { actualCostUsd, relatedSavedAnswers, reserveSearchSpend, saveAnswer, savedAnswer, settleSearchSpend, worstCaseCostUsd } from "./budget";
+import { actualCostUsd, relatedSavedAnswers, reserveSearchSpend, saveAnswer, savedAnswer, settleSearchSpend, worstCaseCostUsd, type SearchReservation } from "./budget";
 import { normalizePriceResults, resultList, type PriceHit } from "./normalize";
 
 /**
@@ -17,7 +17,7 @@ import { normalizePriceResults, resultList, type PriceHit } from "./normalize";
  * PRICE_SEARCH_CACHE_SECONDS (one engine call per distinct query).
  *
  * Spend limit (./budget.ts): every engine call first reserves its worst-case cost from the day's
- * PRICE_SEARCH_DAILY_CAP_USD (default $5); at the limit the call is not made and the last good answer
+ * limit of all paid APIs (TOTAL_PAID_DAILY_CAP_USD, $5; PRICE_SEARCH_DAILY_CAP_USD may only lower it for search); at the limit the call is not made and the last good answer
  * saved for the query is returned with status LIMIT_REACHED. Cache hits cost nothing.
  */
 
@@ -67,10 +67,16 @@ class LimitError extends Error {
 }
 const isLimitError = (error: unknown) => error instanceof Error && error.name === "LimitError";
 
+/** Settles only when the response holds a result list: an unreadable shape keeps the whole reservation counted. */
+async function settleBilled(reservation: SearchReservation, body: unknown): Promise<void> {
+  const n = resultList(body).length;
+  if (n > 0) await settleSearchSpend(reservation, actualCostUsd(n));
+}
+
 /** One live call to the engine. Throws EngineError on any failure (so a failure is never cached). */
 async function callEngine(query: string, now = Date.now()): Promise<PriceHit[]> {
-  const reserved = worstCaseCostUsd();
-  if (!(await reserveSearchSpend(reserved, now))) throw new LimitError("today's live search limit is reached");
+  const reservation = await reserveSearchSpend(worstCaseCostUsd(), now);
+  if (!reservation) throw new LimitError("today's live search limit is reached");
   const req = buildRequest(query);
   const res = await safeFetch(req.url, { method: req.method, headers: req.headers, body: req.body, timeoutMs: config.priceSearch.timeoutMs(), maxRedirects: 2, readBody: true, maxBytes: 2_000_000 });
   if (!res.ok || res.body == null) throw new EngineError(res.error ? `${res.error.kind}: ${res.error.message}` : `HTTP ${res.status}`);
@@ -81,14 +87,21 @@ async function callEngine(query: string, now = Date.now()): Promise<PriceHit[]> 
     throw new EngineError("the response was not JSON");
   }
   // The engine charges per result it returns: the unused part of the reservation is given back.
-  await settleSearchSpend(reserved, actualCostUsd(resultList(body).length), now);
+  await settleBilled(reservation, body);
   const hits = normalizePriceResults(body, { now, maxAgeMs: priceMaxAgeMs(), max: config.priceSearch.maxResults() });
   await saveAnswer(query, hits);
   return hits;
 }
 
-const cachedSearch = (query: string) =>
-  unstable_cache(() => callEngine(query), ["price-search-v2", query.toLowerCase()], { revalidate: Math.max(1, config.priceSearch.cacheSeconds()), tags: [PRICE_SEARCH_TAG] })();
+const cachedSearch = (query: string, onCall: () => void) =>
+  unstable_cache(
+    () => {
+      onCall();
+      return callEngine(query);
+    },
+    ["price-search-v2", query.toLowerCase()],
+    { revalidate: Math.max(1, config.priceSearch.cacheSeconds()), tags: [PRICE_SEARCH_TAG] },
+  )();
 
 /** The prices matching a query (see the module comment). Never throws. */
 export async function searchPrices(rawQuery: string): Promise<PriceSearchResult> {
@@ -98,10 +111,12 @@ export async function searchPrices(rawQuery: string): Promise<PriceSearchResult>
   try {
     let hits: PriceHit[];
     if (config.priceSearch.cacheSeconds() > 0) {
+      let called = false;
       try {
-        hits = await cachedSearch(query);
+        hits = await cachedSearch(query, () => (called = true));
       } catch (error) {
-        if (isEngineError(error) || isLimitError(error)) throw error;
+        // Never a second paid call: once the engine was asked, the failure is final.
+        if (called || isEngineError(error) || isLimitError(error)) throw error;
         // The data cache itself is unavailable (outside a Next request, tests): ask the engine directly, once.
         log.debug("price search cache unavailable; calling the engine directly", { error: String(error).slice(0, 120) });
         hits = await callEngine(query);
@@ -130,6 +145,8 @@ export async function searchPrices(rawQuery: string): Promise<PriceSearchResult>
  */
 export async function probePriceSearch(query = "laptop"): Promise<{ ok: boolean; reason?: string; httpStatus?: number; valid: number; raw: number; sample: { name: string; priceText: string; seller: string } | null }> {
   const req = buildRequest(query);
+  const reservation = await reserveSearchSpend(worstCaseCostUsd());
+  if (!reservation) return { ok: false, reason: "BUDGET_EXHAUSTED: today's paid API limit is reached (or the spend ledger is unavailable); the engine was not called", valid: 0, raw: 0, sample: null };
   const res = await safeFetch(req.url, { method: req.method, headers: req.headers, body: req.body, timeoutMs: config.priceSearch.timeoutMs(), maxRedirects: 2, readBody: true, maxBytes: 2_000_000 });
   if (!res.ok || res.body == null) return { ok: false, httpStatus: res.status, reason: res.error ? `${res.error.kind}: ${res.error.message}` : `HTTP ${res.status}`, valid: 0, raw: 0, sample: null };
   let body: unknown;
@@ -138,6 +155,7 @@ export async function probePriceSearch(query = "laptop"): Promise<{ ok: boolean;
   } catch {
     return { ok: false, httpStatus: res.status, reason: "the response was not JSON", valid: 0, raw: 0, sample: null };
   }
+  await settleBilled(reservation, body);
   const hits = normalizePriceResults(body, { maxAgeMs: priceMaxAgeMs(), max: config.priceSearch.maxResults() });
   const raw = resultList(body).length;
   return { ok: true, httpStatus: res.status, valid: hits.length, raw, sample: hits[0] ? { name: hits[0].name, priceText: hits[0].priceText, seller: hits[0].seller } : null };

@@ -95,25 +95,30 @@ describe("fallback to the Apify engine", () => {
   const fail = () => {
     reply = () => ({ status: 500, body: { error: "down" } });
   };
+  // The runs are a week apart in production: each starts with an empty daily spend ledger (a failed call keeps its reservation).
+  const weeklyRun = async () => {
+    await db.priceSearchUsage.deleteMany();
+    return runProductFeed("test");
+  };
 
   it("counts failed runs, switches to Apify mode on the third, and a success in between resets the count", async () => {
     fail();
-    expect(await runProductFeed("test")).toMatchObject({ status: "FAILED", mode: "API", fallback: { consecutiveFailures: 1 } });
+    expect(await weeklyRun()).toMatchObject({ status: "FAILED", mode: "API", fallback: { consecutiveFailures: 1 } });
     reply = () => ({ body: { deals: [deal()] } });
-    expect(await runProductFeed("test")).toMatchObject({ status: "OK", mode: "API" });
+    expect(await weeklyRun()).toMatchObject({ status: "OK", mode: "API" });
     expect((await getFeedHealth()).consecutiveFailures).toBe(0);
     fail();
-    await runProductFeed("test");
-    await runProductFeed("test");
+    await weeklyRun();
+    await weeklyRun();
     expect((await getFeedHealth()).mode).toBe("API");
-    const third = await runProductFeed("test");
+    const third = await weeklyRun();
     expect(third).toMatchObject({ mode: "APIFY", fallback: { switched: true } });
     expect(await getFeedHealth()).toMatchObject({ mode: "APIFY", consecutiveFailures: 3 });
   });
 
   it("in Apify mode the API is not called, the engine's fresh products are mirrored (photo and category required), and nothing switches back by itself", async () => {
     fail();
-    for (let i = 0; i < 3; i++) await runProductFeed("test");
+    for (let i = 0; i < 3; i++) await weeklyRun();
     const brand = await db.commerceBrand.create({ data: { name: "Acme", slug: "acme", officialDomain: "acme.com", categories: ["laptops"] } });
     const mk = async (n: string, over: { image?: boolean; categories?: string[]; observedDaysAgo?: number } = {}) => {
       const p = await db.commerceProduct.create({ data: { canonicalUrl: `https://acme.com/p/${n}`, name: `Acme ${n}`, brandId: brand.id, observedAt: new Date(), data: over.image === false ? {} : { productImages: [{ src: `https://acme.com/img/${n}.jpg`, alt: null, source: "json-ld" }] } } });
@@ -124,7 +129,7 @@ describe("fallback to the Apify engine", () => {
     await mk("Old", { observedDaysAgo: 30 });
     stub.requests.length = 0;
     reply = () => ({ body: { deals: [deal()] } }); // the API recovers, but nothing calls it
-    const r = await runProductFeed("test");
+    const r = await weeklyRun();
     expect(stub.requests).toHaveLength(0);
     expect(r).toMatchObject({ status: "OK", mode: "APIFY", fallback: { mirrored: 1 } });
     const shown = await feedProductsForCategory("laptops");
@@ -133,7 +138,7 @@ describe("fallback to the Apify engine", () => {
     expect((await getFeedHealth()).mode).toBe("APIFY");
     // Only the explicit switch puts the feed back on the API.
     await switchFeedBackToApi("test");
-    expect(await runProductFeed("test")).toMatchObject({ status: "OK", mode: "API" });
+    expect(await weeklyRun()).toMatchObject({ status: "OK", mode: "API" });
     expect(stub.requests.length).toBeGreaterThan(0);
   });
 });

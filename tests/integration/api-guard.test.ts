@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { log } from "@/lib/log";
-import { chargeRunBudget, guardedApiCall, onceInInvocation, RUN_BUDGET_USD, runBudget, runChargeCapUsd, serial, withApiInvocation } from "@/lib/ops/api-guard";
+import { apifyRunQuery, guardedApiCall, onceInInvocation, reservePaidCall, RUN_BUDGET_USD, runBudget, serial, withApiInvocation } from "@/lib/ops/api-guard";
 import { resetDb } from "../support/db";
 
 // Mock calls only: no real API is called and no token is used.
 beforeEach(() => resetDb());
 
-const base = { api: "apify" as const, unit: "start:brand:b1", trigger: "test" };
+const base = { api: "apify" as const, unit: "start:brand:b1", trigger: "test", estimatedUsd: 0.1 };
 
 describe("guardedApiCall: preflight before the call", () => {
   it("skips the call at the first failing check and logs the exact reason", async () => {
@@ -65,6 +65,14 @@ describe("guardedApiCall: one call per unit (idempotency)", () => {
   });
 });
 
+describe("guardedApiCall: an Apify run start", () => {
+  it("is refused without a stated maximum cost", async () => {
+    const call = vi.fn(async () => "x");
+    expect(await guardedApiCall({ ...base, estimatedUsd: undefined, call })).toMatchObject({ status: "SKIPPED", code: "INVALID_PARAMS" });
+    expect(call).not.toHaveBeenCalled();
+  });
+});
+
 describe("guardedApiCall: response validation before saving", () => {
   it("returns INVALID_RESPONSE (with the value, nothing saved by the caller) when the response fails validation", async () => {
     const r = await guardedApiCall({ ...base, call: async () => ({ data: {} as { id?: string } }), validate: (v) => (v.data.id ? null : { code: "APIFY_RESPONSE_INVALID", reason: "Apify did not return a run id" }) });
@@ -112,17 +120,17 @@ describe("the $2 run budget across all APIs", () => {
       expect(results.slice(20).every((r) => r.status === "SKIPPED" && r.code === "RUN_BUDGET_REACHED")).toBe(true);
       expect(call).toHaveBeenCalledTimes(20);
       expect(runBudget()).toMatchObject({ limitUsd: 2, remainingUsd: 0 });
-      expect(runChargeCapUsd()).toBe(0);
     });
   });
 
   it("counts every API together: one expensive call leaves less for the next, whichever API it is", async () => {
     await withApiInvocation(async () => {
       expect(await guardedApiCall({ api: "keyword-to-blog", unit: "generate:a", trigger: "test", estimatedUsd: 1.5, call: async () => "post" })).toMatchObject({ status: "OK" });
-      expect(runChargeCapUsd()).toBe(0.5); // the most an Apify run started now may be allowed to charge
+      expect(runBudget().remainingUsd).toBe(0.5);
+      expect(apifyRunQuery(0.25, 1800).get("maxTotalChargeUsd")).toBe("0.25"); // a run is never given the rest of the budget
       expect(await guardedApiCall({ api: "apify", unit: "start:brand:x", trigger: "test", estimatedUsd: 0.6, call: async () => "run" })).toMatchObject({ status: "SKIPPED", code: "RUN_BUDGET_REACHED" });
-      expect(chargeRunBudget("rewrite", 0.5)).toBeNull();
-      expect(chargeRunBudget("rewrite", 0.01)).toMatchObject({ code: "RUN_BUDGET_REACHED" });
+      expect(await reservePaidCall("rewrite", 0.5)).toMatchObject({ ok: true });
+      expect(await reservePaidCall("rewrite", 0.01)).toMatchObject({ ok: false, code: "RUN_BUDGET_REACHED" });
     });
   });
 

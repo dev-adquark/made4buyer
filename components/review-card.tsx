@@ -1,6 +1,7 @@
 import { filed } from "@/lib/taxonomy/definitions";
 import Link from "next/link";
 import SafeImg from "./safe-img";
+import ComparisonGrid from "./comparison-grid";
 import TrustLabel from "./trust-label";
 import { REPRESENTATIVE_CAPTION } from "@/lib/images/provenance";
 import { placeholderPath } from "@/lib/pipeline/images";
@@ -110,7 +111,11 @@ export default async function ReviewCard({ review: stored, headingLevel = 3, eag
     <article className={`review-card${variant ? ` ${variant}` : ""}`} style={themeStyle(review.categorySlug) as React.CSSProperties}>
       <Link href={cardHref(review)} data-cursor="Read">
         <div className="media">
-          <SafeImg src={img.url} alternates={img.alternates} fallback={placeholderPath(review.categorySlug)} alt={img.isFallback ? img.alt : ""} width={640} height={427} loading={eager ? "eager" : "lazy"} decoding="async" {...(variant === "row" ? ROW_IMAGE : { sizes })} />
+          {img.tiles ? (
+            <ComparisonGrid tiles={img.tiles} variant={variant === "row" ? "row" : "card"} eager={eager} />
+          ) : (
+            <SafeImg src={img.url} alternates={img.alternates} fallback={placeholderPath(review.categorySlug)} alt={img.isFallback ? img.alt : ""} width={640} height={427} loading={eager ? "eager" : "lazy"} decoding="async" {...(variant === "row" ? ROW_IMAGE : { sizes })} />
+          )}
           <span className="kind">
             <KindPill kind={review.kind} contentRewritten={review.contentRewritten} />
           </span>
@@ -123,6 +128,8 @@ export default async function ReviewCard({ review: stored, headingLevel = 3, eag
               {REPRESENTATIVE_CAPTION}
             </span>
           )}
+          {/* The row thumbnail is too small for a credit per tile: the credit sits with the text. */}
+          {img.tiles && variant === "row" && <span className="rep-note">{img.credit}</span>}
           <div className="meta-row">
             {categoryName(review.categorySlug) && <span className="cat-tag">{categoryName(review.categorySlug)}</span>}
           </div>
@@ -143,7 +150,11 @@ export async function FeatureStory({ review: stored, image }: { review: Card; im
     <article className="feature-story" style={themeStyle(review.categorySlug) as React.CSSProperties}>
       <Link href={cardHref(review)} data-cursor="Read">
         <div className="media">
-          <SafeImg src={img.url} alternates={img.alternates} fallback={placeholderPath(review.categorySlug)} alt={img.isFallback ? img.alt : ""} width={1200} height={750} sizes="(max-width: 1000px) 100vw, (max-width: 1520px) 58vw, 860px" fetchPriority="high" decoding="async" />
+          {img.tiles ? (
+            <ComparisonGrid tiles={img.tiles} variant="card" eager />
+          ) : (
+            <SafeImg src={img.url} alternates={img.alternates} fallback={placeholderPath(review.categorySlug)} alt={img.isFallback ? img.alt : ""} width={1200} height={750} sizes="(max-width: 1000px) 100vw, (max-width: 1520px) 58vw, 860px" fetchPriority="high" decoding="async" />
+          )}
           {img.representative && <RepresentativeTag credit={img.credit} />}
         </div>
         <div className="meta-row" style={{ marginTop: 16 }}>

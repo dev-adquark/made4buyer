@@ -5,6 +5,12 @@ import { main as verifyContentApi } from "../../scripts/verify-content-api";
 import { withEnv } from "../support/env";
 import { miniStub, type StubReply, type StubRequest } from "../support/mini-stub";
 
+// The daily spend ledger needs a database (tests/integration/daily-ledger.test.ts covers it): allowed here.
+vi.mock("@/lib/ops/daily-ledger", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ops/daily-ledger")>()),
+  reserveDailySpend: async ({ usd }: { usd: number }) => ({ ok: true as const, day: "test", usd }),
+}));
+
 const BODY = "This is a long enough review body that explains the product in detail. ".repeat(4);
 const item = (id: string, extra: Record<string, unknown> = {}) => ({ id, title: `Example product ${id} review`, body: BODY, publishedAt: "2026-10-01T09:00:00Z", productName: `Example ${id}`, ...extra });
 

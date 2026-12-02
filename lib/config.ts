@@ -47,6 +47,18 @@ export const config = {
   },
 
   /**
+   * Paid APIs (lib/ops/daily-ledger.ts). The daily limit can only be lowered; the per-call cost
+   * estimates can only be raised (the providers do not report the cost of these calls to the app).
+   */
+  paid: {
+    totalDailyCapUsd: () => num("TOTAL_PAID_DAILY_CAP_USD", 5, 0, 5),
+    keywordToBlogCallUsd: () => num("KEYWORD_TO_BLOG_CALL_COST_USD", 0.5, 0.5, 100),
+    rewriteCallUsd: () => num("REWRITE_CALL_COST_USD", 0.15, 0.15, 100),
+    contentApiCallUsd: () => num("CONTENT_API_CALL_COST_USD", 0.05, 0.05, 100),
+    imageServiceCallUsd: () => num("IMAGE_SERVICE_CALL_COST_USD", 0.01, 0.01, 100),
+  },
+
+  /**
    * Price search (lib/price-search/): the owner's own price engine, queried live when a visitor
    * searches. Server-side only. Not configured = the site simply shows no price results.
    * The engine is called with the query in `queryParam` (GET) or as JSON { [queryParam]: q, limit } (POST).
@@ -56,6 +68,9 @@ export const config = {
     base: () => (str("RIGHTPRICE_API_BASE") ?? "https://rightprice.site/api/v1").replace(/\/+$/, ""),
     key: () => str("RIGHTPRICE_API_KEY") ?? str("PRICE_SEARCH_API_KEY"),
     limit: () => num("PRODUCT_FEED_LIMIT", 500, 1, 500),
+    /** Worst case per result returned; the request is sized so a run cannot cost more than maxRunUsd. */
+    costPerResultUsd: () => num("PRODUCT_FEED_COST_PER_RESULT_USD", 0.0035, 0.0035, 1),
+    maxRunUsd: () => num("PRODUCT_FEED_MAX_RUN_USD", 1.75, 0.0035, 2),
     /** Feed products last seen longer ago than this are not shown. */
     maxAgeDays: () => num("PRODUCT_FEED_MAX_AGE_DAYS", 21, 1, 60),
     /** Pause between the category searches (the API allows 60 a minute). */
@@ -75,10 +90,10 @@ export const config = {
     maxResults: () => num("PRICE_SEARCH_MAX_RESULTS", 40, 1, 40),
     /** The same query is answered from the cache for this long (one engine call per distinct query). */
     cacheSeconds: () => num("PRICE_SEARCH_CACHE_SECONDS", 900, 0, 86_400),
-    /** Live search spend limit per business day, in USD; at the limit live search is off until the next day. */
-    dailyCapUsd: () => num("PRICE_SEARCH_DAILY_CAP_USD", 5, 0, 1000),
+    /** Live search spend limit per business day, in USD: equal to or lower than the limit of all paid APIs. */
+    dailyCapUsd: () => Math.min(num("PRICE_SEARCH_DAILY_CAP_USD", 5, 0, 5), num("TOTAL_PAID_DAILY_CAP_USD", 5, 0, 5)),
     /** What the engine charges per result returned (its Apify actor: $0.0035). */
-    costPerResultUsd: () => num("PRICE_SEARCH_COST_PER_RESULT_USD", 0.0035, 0, 1),
+    costPerResultUsd: () => num("PRICE_SEARCH_COST_PER_RESULT_USD", 0.0035, 0.0035, 1),
   },
 
   aiGuides: {
@@ -196,6 +211,16 @@ export const config = {
      * not budget-gated until the first few settle. Tune this from the Apify console's real per-run cost.
      */
     commerceRunEstimateUsd: () => num("COMMERCE_RUN_ESTIMATE_USD", 0.1, 0.01, 1_000),
+    /**
+     * The most one run may charge (sent as maxTotalChargeUsd) and what is reserved from the daily
+     * limit when it starts: one brand's commerce run; one review source's run (never below the review
+     * estimate); and a run covering many brands.
+     */
+    commerceRunMaxUsd: () => num("APIFY_COMMERCE_RUN_MAX_USD", 0.25, 0.05, 2),
+    reviewRunMaxUsd: () => Math.min(2, Math.max(num("APIFY_REVIEW_RUN_MAX_USD", 0.5, 0.05, 2), num("REVIEW_SCRAPE_RUN_ESTIMATE_USD", 0.5, 0.01, 1_000))),
+    largeRunMaxUsd: () => num("APIFY_LARGE_RUN_MAX_USD", 1, 0.05, 2),
+    /** Price of one compute unit (1 GB for 1 hour), used to shorten a run's timeout to what its maximum pays for. */
+    usdPerComputeUnit: () => num("APIFY_USD_PER_COMPUTE_UNIT", 0.4, 0.4, 100),
   },
 
   /**

@@ -21,6 +21,8 @@ import { displayDate, displayNumber, displayText, displayUrl, NO_VERIFIED_PRICE 
 import { freshOffersForReview, offerIsFresh, type PublicOffer } from "@/lib/public/offers";
 import { brandPageEligible, latestByKind, relatedReviews } from "@/lib/public/queries";
 import { comparisonFor } from "@/lib/public/compare-data";
+import ComparisonGrid from "@/components/comparison-grid";
+import { comparisonImages } from "@/lib/public/comparison-images";
 import { availabilityLabel, checkedAtUtc, dateline, money, shortDate } from "@/lib/util/format";
 import { made4buyersCanonicalUrl, MADE4BUYERS_SITE_URL, MADE4BUYERS_SOURCE_NAME } from "@/lib/public/source-attribution";
 
@@ -41,7 +43,9 @@ const loadPage = cache(async (slug: string) => {
   const built = stored ?? (await buildPageRenderModel(review.id));
   // A model stored while a round-up still counted as a review is read as the article it is.
   const model: PageRenderModel = shownKind({ kind: built.kind, canonicalTitle: built.title }) === built.kind ? built : { ...built, kind: "BUYING_GUIDE", rating: null, retailerLinks: [] };
-  return { review, model };
+  // A comparison with official tool images shows those, side by side, instead of its stored image.
+  const compared = model.kind === "COMPARISON" && !model.products?.some((p) => p.role === "PRIMARY") ? ((await comparisonImages()).get(review.slug) ?? null) : null;
+  return { review, model, compared };
 });
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
@@ -50,7 +54,9 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   if (!page) return { title: "Review not found", robots: { index: false } };
   const m = page.model;
   const canonicalUrl = made4buyersCanonicalUrl(m.canonicalPath);
-  const images = m.image.isFallback ? [] : [{ url: m.image.url, width: m.image.width, height: m.image.height, alt: m.image.alt }];
+  const images = page.compared
+    ? page.compared.flatMap((t) => (t.url ? [{ url: t.url, alt: `${t.name}. Image: ${t.brand}` }] : []))
+    : m.image.isFallback ? [] : [{ url: m.image.url, width: m.image.width, height: m.image.height, alt: m.image.alt }];
   return {
     title: m.title,
     description: m.metaDescription,
@@ -79,7 +85,7 @@ function schemaAvailability(v: string | null): string | undefined {
   return undefined;
 }
 
-function structuredData(m: PageRenderModel, offers: PublicOffer[], crumbs: Crumb[]) {
+function structuredData(m: PageRenderModel, offers: PublicOffer[], crumbs: Crumb[], comparedImages: string[]) {
   const site = MADE4BUYERS_SITE_URL;
   const url = made4buyersCanonicalUrl(m.canonicalPath);
   const publisher = { "@type": "Organization", name: MADE4BUYERS_SOURCE_NAME, url: MADE4BUYERS_SITE_URL };
@@ -110,7 +116,7 @@ function structuredData(m: PageRenderModel, offers: PublicOffer[], crumbs: Crumb
       description: m.metaDescription,
       url,
       mainEntityOfPage: url,
-      ...(m.image.isFallback ? {} : { image: [m.image.url] }),
+      ...(comparedImages.length ? { image: comparedImages } : m.image.isFallback ? {} : { image: [m.image.url] }),
       datePublished: m.source.publishedAt ?? m.publishedAt ?? undefined,
       dateModified: m.updatedAt,
       ...(m.contentRewritten || m.kind === "AI_GUIDE" ? { author: publisher } : author ? { author: { "@type": "Person", name: author } } : {}),
@@ -169,7 +175,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ slug: s
   const { slug } = await params;
   const page = await loadPage(slug);
   if (!page) notFound();
-  const { review, model: m } = page;
+  const { review, model: m, compared: comparedTiles } = page;
   const isGuide = m.kind === "AI_GUIDE";
   const [liveOffers, related, brand, guidesRaw, categoryPhoto] = await Promise.all([m.kind === "REVIEW" ? freshOffersForReview(review.id) : Promise.resolve([]), relatedReviews(review, 3), brandPageEligible(review.brandSlug), m.category ? latestByKind("AI_GUIDE", 4, m.category.slug) : Promise.resolve([]), categoryFallbackPhoto(m.category?.slug).catch(() => null)]);
   // A category photo may stand in on editorial pages only, never for a single product.
@@ -277,7 +283,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ slug: s
 
   return (
     <main style={themeStyle(m.category?.slug) as React.CSSProperties}>
-      {structuredData(m, offers, crumbs).map((d, i) => (
+      {structuredData(m, offers, crumbs, (comparedTiles ?? []).flatMap((t) => (t.url ? [t.url] : []))).map((d, i) => (
         <JsonLd key={i} data={d} />
       ))}
       <div className="progress-bar" aria-hidden="true" />
@@ -305,7 +311,13 @@ export default async function ReviewPage({ params }: { params: Promise<{ slug: s
                 )}
               </div>
             </div>
-            <ParallaxFigure src={hero.url} alternates={hero.alternates} fallback={placeholderPath(m.category?.slug)} alt={hero.alt} width={hero.width} height={hero.height} caption={hero.caption} captionUrl={hero.captionUrl} representative={hero.representative} />
+            {comparedTiles ? (
+              <div className="doc-figure">
+                <ComparisonGrid tiles={comparedTiles} variant="hero" eager />
+              </div>
+            ) : (
+              <ParallaxFigure src={hero.url} alternates={hero.alternates} fallback={placeholderPath(m.category?.slug)} alt={hero.alt} width={hero.width} height={hero.height} caption={hero.caption} captionUrl={hero.captionUrl} representative={hero.representative} />
+            )}
           </div>
           <dl className="article-meta">
             <div>

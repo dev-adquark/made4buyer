@@ -12,6 +12,7 @@ import { entityKey } from "@/lib/entities/resolve";
 import { CATEGORIES } from "@/lib/taxonomy/definitions";
 import { countSummary, publishedCounts } from "./counts";
 import { asShown, kindsWhere } from "./content-kind";
+import { comparisonCredit, comparisonImages, type ComparisonTile } from "./comparison-images";
 import { publishedFreshOffers, reviewedPriceStats } from "./offers";
 import { comparableSet, compareSelect, toCompareCandidate } from "./compare";
 import { dedupeBy, nameSellerKey, parseQuery, rankItems, termVariants, type ProductType, type RankItem, inferTypes, type ItemType } from "./rank";
@@ -67,6 +68,8 @@ export type CardImage = {
   alt: string;
   /** Tried in order when `url` fails to load in the browser (SafeImg), before the placeholder graphic. */
   alternates: string[];
+  /** A comparison's compared tools with their official images: shown side by side instead of `url` (which is the first of them). */
+  tiles?: ComparisonTile[];
 };
 
 type CardImageRow = Pick<ReviewCard, "images" | "productName" | "canonicalTitle" | "categorySlug" | "subcategorySlug" | "kind"> & { contentEntities?: Array<{ role: string }> };
@@ -75,8 +78,22 @@ type CardImageRow = Pick<ReviewCard, "images" | "productName" | "canonicalTitle"
 const isSingleProduct = (r: CardImageRow) => (r.kind ?? "REVIEW") === "REVIEW" || Boolean(r.contentEntities?.some((c) => c.role === "PRIMARY"));
 const imageContext = (r: CardImageRow & { brand?: string | null }) => ({ productName: r.productName, brand: r.brand, title: r.canonicalTitle, categorySlug: r.categorySlug, subcategorySlug: r.subcategorySlug, singleProduct: isSingleProduct(r) });
 
-/** The stored image a card shows (sync, no category photo): see resolveCardImage for the full chain. */
-export function cardImage(r: CardImageRow): CardImage {
+type ComparisonSets = ReadonlyMap<string, ComparisonTile[]>;
+
+/** A comparison's official tool images; null for anything else, and for a comparison with none (it keeps its stored image). */
+function comparisonCardImage(r: CardImageRow & { slug?: string }, sets: ComparisonSets): CardImage | null {
+  const tiles = r.kind === "COMPARISON" && r.slug && !isSingleProduct(r) ? sets.get(r.slug) : undefined;
+  const first = tiles?.find((t) => t.url);
+  return tiles && first ? { url: first.url!, isFallback: false, representative: false, illustrative: false, credit: comparisonCredit(tiles), creditUrl: null, alt: first.name, alternates: [], tiles } : null;
+}
+
+/**
+ * The stored image a card shows (sync, no category photo): see resolveCardImage for the full chain.
+ * With `comparisons` (comparisonImages()), a comparison shows its tools' official images instead.
+ */
+export function cardImage(r: CardImageRow & { slug?: string }, comparisons?: ComparisonSets): CardImage {
+  const compared = comparisons && comparisonCardImage(r, comparisons);
+  if (compared) return compared;
   // Same display guard as the review page.
   const asset = relevantImage(r.images[0], imageContext(r));
   const productPage = isProductPageKind(r.kind);
@@ -92,9 +109,9 @@ export function cardImage(r: CardImageRow): CardImage {
  * also not when the photo fails to load). Editorial content: its stored image, else the category's
  * licensed Pexels photo when it is on topic ("Representative photo", credited), else the placeholder.
  */
-export async function resolveCardImage(r: CardImageRow): Promise<CardImage> {
-  const img = cardImage(r);
-  if (isSingleProduct(r)) return img;
+export async function resolveCardImage(r: CardImageRow & { slug?: string }): Promise<CardImage> {
+  const img = cardImage(r, r.kind === "COMPARISON" ? await comparisonImages() : undefined);
+  if (isSingleProduct(r) || img.tiles) return img;
   const photo = await categoryFallbackPhoto(r.categorySlug).catch(() => null);
   if (!photo || !categoryPhotoFits(photo.alt, imageContext(r))) return img;
   const src = categoryPhotoSrc(photo);
@@ -292,8 +309,8 @@ export type Suggestion = { slug: string; title: string; productName: string; bra
 
 /** Instant search suggestions (published reviews only). */
 export async function suggest(q: string, take = 6): Promise<Suggestion[]> {
-  const rows = await searchReviews(q, take);
-  return rows.map(filed).map((r) => ({ slug: r.slug, title: r.canonicalTitle, productName: r.productName, brand: r.brand, categorySlug: r.categorySlug, image: cardImage(r).url, kind: r.kind }));
+  const [rows, comparisons] = await Promise.all([searchReviews(q, take), comparisonImages()]);
+  return rows.map(filed).map((r) => ({ slug: r.slug, title: r.canonicalTitle, productName: r.productName, brand: r.brand, categorySlug: r.categorySlug, image: cardImage(r, comparisons).url, kind: r.kind }));
 }
 
 export const publishedGuides = cache(async (page = 1, pageSize = 24) => {
@@ -427,11 +444,12 @@ export async function navFeed(categorySlug: string): Promise<NavFeed> {
   const counts: Record<string, number> = {};
   for (const s of subs) if (s.subcategorySlug) counts[s.subcategorySlug] = s._count._all;
   const here = kinds.of(categorySlug);
+  const comparisons = await comparisonImages();
   const total = here.total;
   return {
     summary: countSummary(here),
     category: categorySlug,
-    latest: latest.map((r) => ({ slug: r.slug, title: r.kind === "REVIEW" ? r.productName : r.canonicalTitle, image: cardImage(r).url })),
+    latest: latest.map((r) => ({ slug: r.slug, title: r.kind === "REVIEW" ? r.productName : r.canonicalTitle, image: cardImage(r, comparisons).url })),
     guides: guides.filter((g) => !latest.some((r) => r.id === g.id)).map((r) => ({ slug: r.slug, title: r.canonicalTitle })),
     deals: deals.map((d) => ({ slug: d.review.slug, productName: d.review.productName, merchant: d.seller, price: d.price, currency: d.currency, observedAt: new Date(d.observedAt).toISOString() })),
     trending: trending.filter((t) => t.review.categorySlug === categorySlug).slice(0, 3).map((t) => ({ slug: t.review.slug, title: t.review.productName, views: t.views })),
@@ -512,9 +530,9 @@ export type SearchGroups = {
 /** Grouped instant search across reviews, guides, deals, categories and brands. */
 export async function searchGroups(q: string): Promise<SearchGroups> {
   const term = q.trim().toLowerCase();
-  const [rows, fresh] = await Promise.all([searchReviews(q, 24), publishedFreshOffers()]);
+  const [rows, fresh, comparisons] = await Promise.all([searchReviews(q, 24), publishedFreshOffers(), comparisonImages()]);
   const priced = new Set(fresh.map((o) => o.review.id));
-  const toS = (row: ReviewCard, r = filed(row)): Suggestion => ({ slug: r.slug, title: r.canonicalTitle, productName: r.productName, brand: r.brand, categorySlug: r.categorySlug, image: cardImage(r).url, kind: r.kind });
+  const toS = (row: ReviewCard, r = filed(row)): Suggestion => ({ slug: r.slug, title: r.canonicalTitle, productName: r.productName, brand: r.brand, categorySlug: r.categorySlug, image: cardImage(r, comparisons).url, kind: r.kind });
   const categories: SearchGroups["categories"] = [];
   for (const c of CATEGORIES) {
     if (c.name.toLowerCase().includes(term) || c.aliases.some((a) => a.includes(term))) categories.push({ slug: c.slug, name: c.name, href: `/category/${c.slug}`, parent: null });

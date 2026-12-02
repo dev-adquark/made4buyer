@@ -1,0 +1,30 @@
+slug,order,tool,domain,source_page,image
+doppler-vs-infisical-vs-1password-secrets-2026,1,Doppler,doppler.com,https://www.doppler.com/,"https://cdn.sanity.io/images/q3zajrd2/production/d19dd120622b42ec12c9dd5e4f1cd00b92c698e3-2400x1260.png?rect=80,0,2240,1260&w=1600&h=900&fit=max&auto=format"
+doppler-vs-infisical-vs-1password-secrets-2026,2,Infisical,infisical.com,https://infisical.com/,https://infisical.com/images/ogimage.png
+doppler-vs-infisical-vs-1password-secrets-2026,3,1Password,1password.com,https://1password.com/developers/secrets-management,https://images.ctfassets.net/b71sid4v0oel/3lGLcGfzC2cDtoGHP9A9rm/81205bbca53375af2b026106a2cdbdc2/og-image-developer.png
+launchdarkly-vs-unleash-vs-growthbook-vs-posthog-2026,1,LaunchDarkly,launchdarkly.com,https://launchdarkly.com/,https://launchdarkly.com/images/social-share/launchdarkly-social-cover.jpg
+launchdarkly-vs-unleash-vs-growthbook-vs-posthog-2026,2,Unleash,getunleash.io,https://www.getunleash.io/,https://cdn.getunleash.io/uploads/2022/05/OG_Omage.png
+launchdarkly-vs-unleash-vs-growthbook-vs-posthog-2026,3,GrowthBook,growthbook.io,https://www.growthbook.io/,https://cdn.prod.website-files.com/6978e7d86b5629eb801262d8/69e8ef0398f9f48d56a37666_11.png
+launchdarkly-vs-unleash-vs-growthbook-vs-posthog-2026,4,PostHog,posthog.com,https://posthog.com/,https://posthog.com/images/og/default.png
+temporal-vs-inngest-vs-trigger-dev-vs-bullmq-2026,1,Temporal,temporal.io,https://temporal.io/,https://temporal.io/images/open-graph/shiny.png
+temporal-vs-inngest-vs-trigger-dev-vs-bullmq-2026,2,Inngest,inngest.com,https://www.inngest.com/,https://www.inngest.com/assets/homepage/open-graph-2026.png
+temporal-vs-inngest-vs-trigger-dev-vs-bullmq-2026,3,Trigger.dev,trigger.dev,https://trigger.dev/,https://trigger.dev/assets/og-image-hAiXVmBp.jpg
+temporal-vs-inngest-vs-trigger-dev-vs-bullmq-2026,4,BullMQ,bullmq.io,https://bullmq.io/,https://bullmq.io/images/cover.jpg
+clerk-vs-auth0-2026-head-to-head-comparison,1,Clerk,clerk.com,https://clerk.com/,https://clerk.com/opengraph-image.jpg?opengraph-image.17r31whircaqh.jpg
+clerk-vs-auth0-2026-head-to-head-comparison,2,Auth0,auth0.com,https://auth0.com/,https://cdn.auth0.com/website/homepage/sharecard.png
+snyk-vs-dependabot-vs-renovate-vs-socket-2026,1,Snyk,snyk.io,https://snyk.io/,https://res.cloudinary.com/snyk/image/upload/v1795082202/og-images/og-default.png
+snyk-vs-dependabot-vs-renovate-vs-socket-2026,2,Dependabot,github.com,https://github.com/dependabot,https://avatars.githubusercontent.com/u/27347476?s=280&v=4
+snyk-vs-dependabot-vs-renovate-vs-socket-2026,3,Renovate,mend.io,https://github.com/renovatebot,https://avatars.githubusercontent.com/u/38656520?s=280&v=4
+snyk-vs-dependabot-vs-renovate-vs-socket-2026,4,Socket,socket.dev,https://github.com/SocketDev,https://avatars.githubusercontent.com/u/69326764?s=280&v=4
+tmux-vs-zellij-vs-wezterm-vs-screen-2026,1,tmux,github.com,https://github.com/tmux/tmux/tree/master/logo,https://raw.githubusercontent.com/tmux/tmux/master/logo/tmux-logo-large.png
+tmux-vs-zellij-vs-wezterm-vs-screen-2026,2,Zellij,zellij.dev,https://zellij.dev/,https://zellij.dev/img/floating-panes-preview.png
+tmux-vs-zellij-vs-wezterm-vs-screen-2026,3,WezTerm,wezterm.org,https://wezterm.org/,https://wezterm.org/assets/images/social/index.png
+tmux-vs-zellij-vs-wezterm-vs-screen-2026,4,GNU Screen,gnu.org,https://www.gnu.org/software/screen/,
+ghostty-vs-iterm2-2026-which-mac-terminal-wins,1,Ghostty,ghostty.org,https://ghostty.org/,https://ghostty.org/social-share-card.jpg
+ghostty-vs-iterm2-2026-which-mac-terminal-wins,2,iTerm2,iterm2.com,https://iterm2.com/,https://iterm2.com/img/logo2x.jpg
+cursor-vs-windsurf-2026-ai-editor-comparison,1,Cursor,cursor.com,https://cursor.com/,https://ptht05hbb1ssoooe.public.blob.vercel-storage.com/assets/og/opengraph-default.png
+cursor-vs-windsurf-2026-ai-editor-comparison,2,Windsurf,devin.ai,https://devin.ai/desktop,https://devin.ai/assets/images/desktop/og-desktop.png
+neon-vs-supabase-postgres-2026-which-should-you-choose,1,Neon,neon.com,https://neon.com/,https://neon.com/images/social-previews/index.jpg?updated=2026-05-27
+neon-vs-supabase-postgres-2026-which-should-you-choose,2,Supabase,supabase.com,https://supabase.com/,https://supabase.com/images/og/supabase-og.png
+vercel-vs-cloudflare-pages-2026-speed-pricing-dx,1,Vercel,vercel.com,https://vercel.com/,https://lishhsx6kmthaacj.public.blob.vercel-storage.com/og-home-not-x.png
+vercel-vs-cloudflare-pages-2026-speed-pricing-dx,2,Cloudflare Pages,cloudflare.com,https://developers.cloudflare.com/pages/,https://developers.cloudflare.com/pages/og.png?v=931eaf4bc968e2b1

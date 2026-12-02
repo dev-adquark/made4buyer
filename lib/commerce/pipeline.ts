@@ -3,7 +3,7 @@ import type { CommerceBrand, CommerceRawRecord, CommerceRun, Prisma } from "@pri
 import { getSwitches } from "@/lib/automation/settings";
 import { PRODUCT_IMAGES_VERSION } from "@/lib/images/deal-image";
 import { config } from "@/lib/config";
-import { guardedApiCall, runChargeCapUsd, onceInInvocation } from "@/lib/ops/api-guard";
+import { apifyRunQuery, guardedApiCall, onceInInvocation } from "@/lib/ops/api-guard";
 import { db } from "@/lib/db";
 import { ERROR_CODES, isErrorCode, PipelineError } from "@/lib/errors";
 import { log } from "@/lib/log";
@@ -261,11 +261,12 @@ export async function startMultiBrandRun(brands: CommerceBrand[], trigger: strin
   if (!targets.length) return empty("NO_URLS", "no brand in this batch has product URLs to crawl", skippedBrands);
 
   const body = buildMultiBrandActorInput(targets);
-  const q = new URLSearchParams({ timeout: String(config.apify.runTimeoutSecs()), memory: String(config.apify.memoryMb()), maxTotalChargeUsd: String(runChargeCapUsd()) });
+  const maxUsd = config.apify.largeRunMaxUsd();
+  const q = apifyRunQuery(maxUsd, config.apify.runTimeoutSecs());
   try {
     const guarded = await guardedApiCall({
       api: "apify",
-      estimatedUsd: config.apify.commerceRunEstimateUsd(),
+      estimatedUsd: maxUsd,
       unit: `start:multibrand:${now.toISOString().slice(0, 10)}`,
       idempotencyBasis: targets.map((t) => t.brand.id).sort().join(","),
       trigger,
@@ -317,11 +318,12 @@ export async function startExternalScrape(brands: CommerceBrand[], trigger: stri
   if (!(await getSwitches()).commerce_engine) return { status: "SKIPPED", code: "SWITCH_OFF", reason: "paused in Admin → Automation: Commerce engine is off" };
   if (!brands.length) return { status: "SKIPPED", code: "NO_URLS", reason: "no brands given" };
   const body = buildExternalScraperInput(brands, opts.maxProductsPerStore ?? 20);
-  const q = new URLSearchParams({ timeout: String(opts.timeoutSecs ?? 7200), memory: String(config.apify.memoryMb()), maxTotalChargeUsd: String(runChargeCapUsd()) });
+  const maxUsd = config.apify.largeRunMaxUsd();
+  const q = apifyRunQuery(maxUsd, opts.timeoutSecs ?? 7200);
   try {
     const guarded = await guardedApiCall({
       api: "apify",
-      estimatedUsd: config.apify.commerceRunEstimateUsd(),
+      estimatedUsd: maxUsd,
       unit: `start:external-scrape:${new Date().toISOString().slice(0, 10)}`,
       idempotencyBasis: brands.map((b) => b.id).sort().join(","),
       trigger,
@@ -432,7 +434,8 @@ export async function startProductRun(brand: CommerceBrand, urls: string[], trig
   if (active) return { status: "SKIPPED", code: "ACTIVE_RUN", reason: `run ${active.apifyRunId ?? active.id} is still ${active.status}` };
   const lastRun = await db.commerceRun.findFirst({ where: { brandId: brand.id, purpose: "PRODUCT" }, orderBy: { startedAt: "desc" }, select: { id: true } });
   try {
-    const q = new URLSearchParams({ timeout: String(config.apify.runTimeoutSecs()), memory: String(config.apify.memoryMb()), maxTotalChargeUsd: String(runChargeCapUsd()) });
+    const maxUsd = config.apify.commerceRunMaxUsd();
+    const q = apifyRunQuery(maxUsd, config.apify.runTimeoutSecs());
     const robotsRules = opts.robots?.rules ?? null;
     // One run per brand: with deal pages, the listing pages lead (after re-checks, which are in `list`).
     const body = listing.length ? buildDealActorInput(brand, listing, list, { robotsRules, leadingProductUrls: opts.recheckUrls }) : buildProductActorInput(brand, list, { robotsRules });
@@ -440,7 +443,7 @@ export async function startProductRun(brand: CommerceBrand, urls: string[], trig
     // the same previous run finds the marker and starts nothing.
     const guarded = await guardedApiCall({
       api: "apify",
-      estimatedUsd: config.apify.commerceRunEstimateUsd(),
+      estimatedUsd: maxUsd,
       unit: `start:product:${brand.id}`,
       idempotencyBasis: lastRun?.id ?? "first",
       trigger,
@@ -926,7 +929,7 @@ export async function markStaleOffers(now = new Date()): Promise<number> {
 
 // ── Jobs ─────────────────────────────────────────────────────────────────────
 
-const STOP_CODES = new Set(["APIFY_NOT_CONFIGURED", "SWITCH_OFF", "BUDGET_EXHAUSTED"]);
+const STOP_CODES = new Set(["APIFY_NOT_CONFIGURED", "SWITCH_OFF", "BUDGET_EXHAUSTED", "BUDGET_UNVERIFIED"]);
 
 export const isStopCode = (code: string | undefined) => !!code && STOP_CODES.has(code);
 
