@@ -26,6 +26,8 @@ export type PriceHit = {
   rating: number | null;
   reviews: number | null;
   category: string | null;
+  /** Set by the caller, not the engine: "site" = already stored here (the daily product feed); "live" = fetched just now for this search. */
+  source?: "site" | "live";
 };
 
 type Obj = Record<string, unknown>;

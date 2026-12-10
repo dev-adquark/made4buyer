@@ -65,8 +65,14 @@ export async function SearchView({ q, type, live = false }: { q: string; type: T
   ]);
   const results = found.rows.slice(0, SEARCH_LIMIT);
   const cut = found.rows.length > SEARCH_LIMIT;
-  // The site's stored products and what the live price search found for this query, ranked together (one entry per product and seller).
-  const priceHits = rankPriceHits(q, [...feedHits, ...(priced?.hits ?? [])]).slice(0, 80);
+  // The site's stored products and what the live price search found for this query, ranked together (one entry per product and seller),
+  // each tagged so the page can tell visitors which is already on the site and which was just fetched live.
+  const priceHits = rankPriceHits(q, [
+    ...feedHits.map((h) => ({ ...h, source: "site" as const })),
+    ...(priced?.hits ?? []).map((h) => ({ ...h, source: "live" as const })),
+  ]).slice(0, 80);
+  const liveHitCount = priceHits.filter((h) => h.source === "live").length;
+  const siteHitCount = priceHits.length - liveHitCount;
   // Related items are listed only when the search has nothing else: stored products when live search is
   // off for today, and articles about other product types that only mention the query.
   const nothingElse = !results.length && !priceHits.length && !(groups?.products.length && type !== "DEALS") && !commerce.dropCount;
@@ -99,7 +105,14 @@ export async function SearchView({ q, type, live = false }: { q: string; type: T
               <h2 id="p-title">
                 Prices <span className="muted">({priceHits.length})</span>
               </h2>
-              <p className="small muted">Prices for “{q}” from sellers’ pages. Confirm the final price at the seller.</p>
+              <p className="small muted">
+                {siteHitCount > 0 && liveHitCount > 0
+                  ? `${plural(siteHitCount, "price", "prices")} already on this site, plus ${plural(liveHitCount, "price", "prices")} fetched live just now for “${q}”.`
+                  : liveHitCount > 0
+                    ? `${plural(liveHitCount, "price", "prices")} fetched live just now for “${q}” — not stored on this site.`
+                    : `Prices for “${q}” from sellers’ pages.`}{" "}
+                Confirm the final price at the seller.
+              </p>
               {priced?.status === "LIMIT_REACHED" && <p className="small muted">Live price search has reached today’s limit. These are earlier searches and products already on the site, so some may be out of date. Live search is back tomorrow.</p>}
               <PriceSearchResults hits={priceHits} />
             </section>
@@ -116,6 +129,9 @@ export async function SearchView({ q, type, live = false }: { q: string; type: T
     { id: "brands-title", label: "Brands", count: brandHits.length },
     { id: "cats-title", label: "Categories", count: categoryHits.length },
   ].filter((g) => g.count > 0);
+  // The headline's count: content rows plus price-search hits, so a query that only matches prices
+  // (e.g. "apple") never reads "0 results" above the Prices section that actually renders.
+  const totalCount = results.length + priceHits.length;
   return (
     <main>
       <section className="page-hero">
@@ -127,9 +143,9 @@ export async function SearchView({ q, type, live = false }: { q: string; type: T
           </div>
           {q && (
             <>
-              <TrackOnce event="search" metadata={{ q, results: results.length }} />
+              <TrackOnce event="search" metadata={{ q, results: results.length, total: totalCount }} />
               <p className="lede" aria-live="polite" style={{ marginTop: 14 }}>
-                {cut ? `First ${SEARCH_LIMIT} results` : results.length === 1 ? "1 result" : `${results.length} results`} for “{q}”
+                {cut ? `First ${SEARCH_LIMIT} results` : totalCount === 1 ? "1 result" : `${totalCount} results`} for “{q}”
               </p>
             </>
           )}
@@ -168,7 +184,19 @@ export async function SearchView({ q, type, live = false }: { q: string; type: T
               title={suggestion ? `Did you mean “${suggestion}”?` : "Try another product, brand or category."}
               action={suggestion ? <Link className="btn primary" href={`/search?q=${encodeURIComponent(suggestion)}`}>Search for {suggestion}</Link> : <Link className="btn" href="/match">Find my match instead</Link>}
             >
-              Nothing published or verified matches “{q}”{type ? ` in ${TYPES.find((t) => t.value === type)?.label.toLowerCase()}` : ""}.
+              “{q}” is not on this site{type ? ` in ${TYPES.find((t) => t.value === type)?.label.toLowerCase()}` : ""} yet.
+              {commerceWanted && (
+                <>
+                  {" "}
+                  {priced?.status === "LIMIT_REACHED"
+                    ? "We also checked sellers live, but today’s live-search limit is reached — try again tomorrow."
+                    : priced?.status === "OK"
+                      ? "We also checked sellers live just now and found no current listing for it."
+                      : priced?.status === "ERROR"
+                        ? "We also tried a live seller search, but it failed just now — try again shortly."
+                        : "Live seller search isn’t available right now."}
+                </>
+              )}
             </EmptyState>
           )}
           {q && !nothing && !results.length && suggestion && (

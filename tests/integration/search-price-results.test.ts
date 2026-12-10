@@ -66,14 +66,14 @@ describe("/search shows the price engine's results", () => {
     expect(text).toMatch(/href="https:\/\/frame\.work\/products\/laptop13"[^>]*rel="nofollow noopener"/);
     expect(text).toContain("View at Framework");
     expect(text).not.toContain("price-secret-value-123");
-    expect(text).not.toContain("Nothing published or verified matches");
+    expect(text).not.toContain("is not on this site");
   });
 
   it("shows the Deals filter results too, and nothing when the engine has no result", async () => {
     reply = () => ({ body: { results: [] } });
     const text = await html("zzzz nothing here", "DEALS");
     expect(text).not.toContain('id="p-title"');
-    expect(text).toContain("Nothing published or verified matches");
+    expect(text).toContain("is not on this site");
   });
 
   it("an unreachable engine never breaks the page", async () => {

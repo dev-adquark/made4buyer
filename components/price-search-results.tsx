@@ -17,10 +17,10 @@ export default function PriceSearchResults({ hits }: { hits: PriceHit[] }) {
       {hits.map((h) => (
         <li key={`${h.url}|${h.price}`}>
           <article className="deal-card">
-            {h.category && (
+            {(h.category || h.source) && (
               <div className="dc-top">
-                <span className="cat-tag">{h.category}</span>
-                <span />
+                {h.category ? <span className="cat-tag">{h.category}</span> : <span />}
+                {h.source && <span className="cat-tag" title={h.source === "live" ? "Fetched live for this search, not stored on this site" : "Already checked and stored on this site"}>{h.source === "live" ? "Live" : "On this site"}</span>}
               </div>
             )}
             <div className="dc-main">
