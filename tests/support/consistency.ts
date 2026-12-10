@@ -63,12 +63,13 @@ export async function assertCountsConsistent(): Promise<{ surfaces: number; all:
   expect(homeText).toContain(`${priced.products} Reviewed products with a current exact price`);
   expect(homeText).toContain(`${priced.observations} Reviewed-product exact prices checked in the last ${priceWindowLabel(priced.windowHours)}`);
   expect(homeText).not.toMatch(/with a current price|Reviewed-product prices|With a price|No current prices yet/i);
-  // "Latest reviews" holds reviews only, and states them as a part of the hero's total.
-  expect(homeText).toContain(`${plural(all.reviews, "review")} of ${plural(all.reviews + all.comparisons + all.guides, "item")} published Latest reviews`);
+  // "Latest reviews and articles" holds the newest reviews and articles (never comparisons), and states them as a part of the hero's total.
+  expect(homeText).toContain(`${plural(all.reviews, "review")} of ${plural(all.reviews + all.comparisons + all.guides, "item")} published Latest reviews and articles`);
   if (all.reviews) expect(home).toMatch(/href="\/reviews\?type=review"[^>]*>All reviews</);
+  if (all.guides) expect(home).toMatch(/href="\/guides"[^>]*>All articles</);
   const latest = region(home, "now-title");
-  expect(cards(latest)).toBeLessThanOrEqual(Math.min(5, all.reviews));
-  expect(latest).not.toMatch(/>(Comparison|Article)</);
+  expect(cards(latest)).toBeLessThanOrEqual(Math.min(5, all.reviews + all.guides));
+  expect(latest).not.toMatch(/>Comparison</);
   const panels = home.split('class="issue-panel"').slice(1);
   expect(panels).toHaveLength(filledCategories.length);
   filledCategories.forEach((c, i) => {

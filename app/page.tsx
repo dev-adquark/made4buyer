@@ -105,13 +105,17 @@ export default async function Home() {
   const dealImages = await dealImagesFor(railDrops.map((d) => d.id)).catch(() => new Map<string, DealImage>());
   const [reviews, guides, comparisons, popular, priced] = await Promise.all([
     withPicture(allReviews, (r) => r, 6),
-    withPicture(allGuides, (r) => r, 3),
+    withPicture(allGuides, (r) => r, 6),
     withPicture(allComparisons, (r) => r, 3),
     withPicture(trending, (t) => t.review, 6),
     // Only a review's own page shows a price, so only reviews' prices are teased here.
     withPicture(currentPrices.filter((d) => d.review.kind === "REVIEW"), (d) => d.review, 6),
   ]);
-  const lead = reviews[0];
+  // "Latest": the newest published items among reviews AND articles, by publication date, so a newer article is never hidden behind an older review.
+  const publishedMs = (r: { publishedAt?: Date | string | null }) => (r.publishedAt ? new Date(r.publishedAt).getTime() : 0);
+  const latest = [...reviews, ...guides].sort((a, b) => publishedMs(b) - publishedMs(a)).slice(0, 5);
+  const lead = latest[0];
+  const leadWord = lead?.kind === "REVIEW" ? "review" : "article";
   const leadImage = lead ? await resolveCardImage(lead) : null;
   const deals = priced;
   const heroDeal = deals[0];
@@ -122,11 +126,11 @@ export default async function Home() {
   const activeCats = ledger.filter((c) => c.reviews + c.comparisons + c.guides > 0);
   const totals = { reviews: stats.published, comparisons: stats.comparisons, guides: stats.guides, total: stats.published + stats.comparisons + stats.guides };
   // Editorial lists; a review already shown under "Latest reviews" is not repeated under "Most read".
-  const shownIds = new Set(reviews.slice(0, 5).map((r) => r.id));
+  const shownIds = new Set(latest.map((r) => r.id));
   const mostRead = popular.map((t) => t.review).filter((r) => !shownIds.has(r.id)).slice(0, 3);
   const readCols = [
     { key: "read", title: "Most read this week", items: mostRead, href: null, more: "" },
-    { key: "guides", title: "Articles", items: guides, href: "/guides", more: "All articles" },
+    { key: "guides", title: "Articles", items: guides.filter((g) => !shownIds.has(g.id)).slice(0, 3), href: "/guides", more: "All articles" },
     { key: "cmp", title: "Comparisons", items: comparisons, href: "/reviews?type=comparison", more: "All comparisons" },
   ].filter((c) => c.items.length > 0);
   const tickerItems: TickerItem[] = [
@@ -190,7 +194,7 @@ export default async function Home() {
                   <span className="clip-body">
                     {categoryName(lead.categorySlug) && <span className="cat-tag">{categoryName(lead.categorySlug)}</span>}
                     <span className="clip-title">{lead.productName}</span>
-                    <span className="label muted">{dateline(shownDate(lead)) ? `Latest review, ${dateline(shownDate(lead))}` : "Latest review"}</span>
+                    <span className="label muted">{dateline(shownDate(lead)) ? `Latest ${leadWord}, ${dateline(shownDate(lead))}` : `Latest ${leadWord}`}</span>
                     {leadImage!.representative && <span className="rep-note" data-representative="">Representative photo</span>}
                   </span>
                 </Link>
@@ -261,17 +265,17 @@ export default async function Home() {
 
       <Ticker items={tickerItems} label="Running now" />
 
-      {/* ── Latest reviews: reviews only (comparisons and articles are listed further down) ── */}
+      {/* ── Latest reviews and articles: the newest of both by publication date (comparisons are listed further down) ── */}
       <section className="section" aria-labelledby="now-title">
         <div className="wrap">
-          <SectionHeader id="now-title" label={`${plural(totals.reviews, "review")} of ${plural(totals.total, "item")} published`} title="Latest reviews" action={reviews.length ? <a className="arrow-link" href="/reviews?type=review">All reviews</a> : undefined}>
-            The newest reviews with a verified photo, each by its publication date.
+          <SectionHeader id="now-title" label={`${plural(totals.reviews, "review")} of ${plural(totals.total, "item")} published`} title="Latest reviews and articles" action={latest.length ? <span style={{ display: "inline-flex", gap: 20 }}><a className="arrow-link" href="/reviews?type=review">All reviews</a><a className="arrow-link" href="/guides">All articles</a></span> : undefined}>
+            The newest reviews and articles with a photo, newest first by publication date.
           </SectionHeader>
           {lead ? (
             <div className="lead-grid">
               <FeatureStory review={lead} image={leadImage ?? undefined} />
-              <ul className="story-list" aria-label="More reviews">
-                {reviews.slice(1, 5).map((r) => (
+              <ul className="story-list" aria-label="More reviews and articles">
+                {latest.slice(1, 5).map((r) => (
                   <li key={r.id}>
                     <ReviewCard review={r} variant="row" />
                   </li>
