@@ -106,7 +106,8 @@ export default function CommandPalette({ categories }: { categories: NavCategory
         .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
         .then((d: { groups?: SearchGroups }) => {
           setResult({ term, groups: d.groups ? toGroups(d.groups, shown, categoryName) : [] });
-          setActive(0);
+          // Nothing is chosen until the visitor arrows or hovers onto a suggestion: Enter then runs the search itself.
+          setActive(-1);
         })
         .catch((e: Error) => e.name !== "AbortError" && setResult({ term, groups: [], error: true }));
     }, 140);
@@ -140,10 +141,10 @@ export default function CommandPalette({ categories }: { categories: NavCategory
       setActive((a) => (flat.length ? (a + 1) % flat.length : 0));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      setActive((a) => (flat.length ? (a - 1 + flat.length) % flat.length : 0));
+      setActive((a) => (flat.length ? (a < 0 ? flat.length - 1 : (a - 1 + flat.length) % flat.length) : 0));
     } else if (e.key === "Enter") {
       e.preventDefault();
-      if (flat[active] && (term.length < 2 || !pending)) go(flat[active].href);
+      if (active >= 0 && flat[active] && (term.length < 2 || !pending)) go(flat[active].href);
       else if (term.length >= 2) go(searchHref);
     }
   };

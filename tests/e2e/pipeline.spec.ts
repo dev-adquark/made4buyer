@@ -355,8 +355,9 @@ test("search suggestions support keyboard navigation", async () => {
   await box.fill("sony");
   const option = palette.getByRole("option", { name: /Sony WH-1000XM6/ }).first();
   await expect(option).toBeVisible();
+  // Nothing is chosen until the visitor arrows onto a suggestion (Enter alone runs the search, like every other search box).
+  await expect(option).toHaveAttribute("aria-selected", "false");
   await box.press("ArrowDown");
-  await box.press("ArrowUp");
   await expect(option).toHaveAttribute("aria-selected", "true");
   await expect(box).toHaveAttribute("aria-activedescendant", /.+/);
   await box.press("Enter");
